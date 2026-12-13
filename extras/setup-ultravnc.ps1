@@ -67,10 +67,10 @@ if (-not (Get-NetFirewallRule -DisplayName 'PCWatch VNC' -ErrorAction SilentlyCo
 & sc.exe failure $svc reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
 Say '已設定服務自動啟動與自動重啟'
 
-# 讓一般使用者（學生）停不掉、改不了這個服務：只有 SYSTEM 和系統管理員能管
-# D: 一般使用者(IU)只給查詢/啟動；SYSTEM(SY) 與 系統管理員(BA) 完整權限
-& sc.exe sdset $svc 'D:(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)' | Out-Null
-Say '已限制學生無法停用或刪除服務'
+# 一般使用者（學生）本來就沒有權限停用或刪除服務（Windows 預設如此），所以這裡不另外改
+# 服務的安全描述元。手寫 SDDL 一旦寫錯，可能連系統管理員都管不了這個服務，風險大於好處，
+# 因此不做。若你確定要再收緊，請自行用正確的 SDDL，先在一台測過。
+Say '服務權限沿用系統預設（一般使用者無法停用/刪除服務）'
 
 # ---------- 移除捷徑（學生看不到）----------
 Get-ChildItem "${env:ProgramData}\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter '*UltraVNC*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue

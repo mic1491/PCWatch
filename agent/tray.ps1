@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 # Win32：前景視窗、閒置時間、列出可見視窗
-Add-Type @'
+$pcwinCs = @'
 using System;
 using System.Text;
 using System.Collections.Generic;
@@ -42,7 +42,8 @@ public class PCWin {
         return list.ToArray();
     }
 }
-'@ 2>$null
+'@
+try { Add-Type -TypeDefinition $pcwinCs } catch {}
 
 # 同一個使用者只跑一份
 $created = $false

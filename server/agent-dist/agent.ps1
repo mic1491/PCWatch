@@ -308,8 +308,11 @@ function Collect-Deploys {
 
 # ---------- 自動更新：伺服器有新版就下載新 agent.ps1 / tray.ps1，換掉後重啟 ----------
 $script:updatedTo = ''
+$script:lastUpdateTry = [datetime]::MinValue
 function Update-Self($ver) {
     if (-not $ver -or $ver -eq $AgentVer -or $ver -eq $script:updatedTo) { return }
+    if (((Get-Date) - $script:lastUpdateTry).TotalMinutes -lt 5) { return }  # 下載失敗時別每次回報都重試
+    $script:lastUpdateTry = Get-Date
     try {
         $tmp = @{}
         foreach ($name in @('agent.ps1', 'tray.ps1')) {
