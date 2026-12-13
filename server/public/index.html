@@ -925,7 +925,7 @@ async function loadSetup() {
     <p class="muted">密碼以雜湊方式儲存，<code>config.json</code> 裡看不到明碼。變更後其他裝置要重新登入。</p>
   </div>
   <div class="panel"><h3>線上更版</h3>
-    <p style="margin-top:0"><b>學生電腦(自動)</b>：改好新版 <code>agent.ps1</code>／<code>tray.ps1</code> 放進伺服器的 <code>agent-dist</code> 資料夾,把 <code>agent-dist\\version.txt</code> 改成新版號。所有學生電腦下次回報就自動下載、重啟,幾分鐘內全部更新完,不用一台一台碰。</p>
+    <p style="margin-top:0"><b>學生電腦(自動)</b>：改好新版 <code>agent.ps1</code>／<code>tray.ps1</code> 放進伺服器的 <code>agent-dist</code> 資料夾,把 <code>agent-dist\\version.txt</code> 改成新版號(第一行版本、第二行日期)。這個檔是<b>唯一的版本來源</b>——看板和托盤顯示的版本、學生端自動更新,全都讀它。改完所有學生電腦下次回報就自動下載新版+新版本檔並重啟,幾分鐘內全部更新完。</p>
     <p id="agentUpd" class="muted"></p>
     <p><b>伺服器</b>：在伺服器資料夾雙擊 <code>server\\更新.bat</code>(需要 git),它會從 GitHub 拉最新版並重啟伺服器;伺服器更新後,<code>agent-dist</code> 也跟著更新,學生端接著自動更新。</p>
   </div>

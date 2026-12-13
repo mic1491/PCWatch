@@ -1,8 +1,6 @@
 'use strict';
 // PCWatch 伺服器：接收學生電腦回報、提供管理看板、轉送遠端指令。
 // 只用 Node.js 內建模組，不需要 npm install。
-const VERSION = '0.9.0-beta';
-const BUILD_DATE = '2026-12-13';
 const AUTHOR = 'Matt';
 const http = require('http');
 const net = require('net');
@@ -16,9 +14,14 @@ const PKG_DIR = path.join(DATA, 'packages');
 fs.mkdirSync(PKG_DIR, { recursive: true });
 // 電腦端程式的最新版（放在 agent-dist/，agent 會自動更新到這個版本）
 const AGENT_DIST = path.join(__dirname, 'agent-dist');
-function agentVer() {
-  try { return fs.readFileSync(path.join(AGENT_DIST, 'version.txt'), 'utf8').trim(); } catch { return ''; }
+// version.txt 是唯一的版本來源：第一行是版本號，第二行是發行日期
+function versionMeta() {
+  try {
+    const lines = fs.readFileSync(path.join(AGENT_DIST, 'version.txt'), 'utf8').replace(/^﻿/, '').split(/\r?\n/);
+    return { version: (lines[0] || '').trim(), date: (lines[1] || '').trim() };
+  } catch { return { version: '', date: '' }; }
 }
+function agentVer() { return versionMeta().version; }
 const CFG_FILE = path.join(DATA, 'config.json');
 const STATE_FILE = path.join(DATA, 'state.json');
 const EVENTS_FILE = path.join(DATA, 'events.log');
@@ -437,7 +440,7 @@ async function api(req, res, url) {
   if (p === '/api/agent/file') {
     if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
     const name = str(url.searchParams.get('name'), 40);
-    if (!['agent.ps1', 'tray.ps1'].includes(name)) return send(res, 404, { error: 'no file' });
+    if (!['agent.ps1', 'tray.ps1', 'version.txt'].includes(name)) return send(res, 404, { error: 'no file' });
     const fp = path.join(AGENT_DIST, name);
     if (!fs.existsSync(fp)) return send(res, 404, { error: 'file gone' });
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -469,10 +472,11 @@ async function api(req, res, url) {
 
   if (p === '/api/state') {
     const machines = Object.values(state.machines).map((m) => summary(m, now));
-    const av = agentVer();
+    const meta = versionMeta();
+    const av = meta.version;
     const agentOld = machines.filter((m) => m.online && m.agentVer && av && m.agentVer !== av).length;
     return send(res, 200, { now, machines, unacked: state.alerts.filter((a) => !a.acked).length, blv: state.blacklist.version,
-      ver: VERSION, date: BUILD_DATE, author: AUTHOR, agentVer: av, agentOld });
+      ver: meta.version, date: meta.date, author: AUTHOR, agentVer: av, agentOld });
   }
   if (p === '/api/shot') {
     const L = live.get(url.searchParams.get('id'));

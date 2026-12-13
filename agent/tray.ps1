@@ -89,7 +89,9 @@ $miTitle = New-Object System.Windows.Forms.ToolStripMenuItem '這台電腦由資
 $miTitle.Enabled = $false
 $miStatus = New-Object System.Windows.Forms.ToolStripMenuItem '狀態：檢查中…'
 $miStatus.Enabled = $false
-$miVer = New-Object System.Windows.Forms.ToolStripMenuItem 'PCWatch v0.9.0-beta · 開發者 Matt'
+$pcwVer = '—'
+try { $vf = Join-Path $env:ProgramData 'PCWatch\version.txt'; if (Test-Path $vf) { $pcwVer = ((Get-Content $vf -TotalCount 1) -join '').Trim() } } catch {}
+$miVer = New-Object System.Windows.Forms.ToolStripMenuItem "PCWatch v$pcwVer · 開發者 Matt"
 $miVer.Enabled = $false
 $miHelp = New-Object System.Windows.Forms.ToolStripMenuItem '請求協助…'
 [void]$menu.Items.Add($miTitle)

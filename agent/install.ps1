@@ -50,6 +50,7 @@ if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
 # ---------- 複製檔案 ----------
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 Copy-Item -Path (Join-Path $PSScriptRoot 'agent.ps1') -Destination $dir -Force
+if (Test-Path (Join-Path $PSScriptRoot 'version.txt')) { Copy-Item -Path (Join-Path $PSScriptRoot 'version.txt') -Destination $dir -Force }
 @{ server = $Server; key = $Key } | ConvertTo-Json | Set-Content -Path (Join-Path $dir 'config.json') -Encoding UTF8
 
 # 只讓 SYSTEM 和系統管理員讀寫，學生看不到金鑰、也改不了程式

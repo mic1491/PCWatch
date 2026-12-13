@@ -1,8 +1,11 @@
 ﻿# PCWatch 電腦端程式
 # 由排程工作以 SYSTEM 身分在開機時執行，持續回報資料並接收遠端指令。
 $ErrorActionPreference = 'Continue'
-$AgentVer = '1.2'   # 版本號：伺服器端比對，不同就自動更新
 $Base = Split-Path -Parent $MyInvocation.MyCommand.Path
+# 版本號讀自本機 version.txt（第一行）；更新時會連同這個檔一起下載，所以不用改程式
+$AgentVer = '0'
+try { $vf = Join-Path $Base 'version.txt'; if (Test-Path $vf) { $AgentVer = ((Get-Content $vf -TotalCount 1) -join '').Trim() } } catch {}
+if (-not $AgentVer) { $AgentVer = '0' }
 $cfg = Get-Content (Join-Path $Base 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $Server = $cfg.server.TrimEnd('/')
 $Key = $cfg.key
@@ -353,7 +356,13 @@ function Update-Self($ver) {
             if (-not $txt -or $txt.Length -lt 500 -or $txt -notmatch 'PCWatch') { throw "$name 下載內容不正確" }
             $tmp[$name] = $dest
         }
+        # 版本檔（決定版本號，更新後本機版本才會對上新版）
+        $vnew = "$Base\version.txt.new"
+        Invoke-WebRequest -Uri "$Server/api/agent/file?name=version.txt" -Headers @{ 'X-Agent-Key' = $Key } `
+            -OutFile $vnew -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+        if (((Get-Content $vnew -TotalCount 1) -join '').Trim() -ne $ver) { throw 'version.txt 與通知的版本不符' }
         foreach ($name in @('agent.ps1', 'tray.ps1')) { Move-Item -Path $tmp[$name] -Destination "$Base\$name" -Force }
+        Move-Item -Path $vnew -Destination "$Base\version.txt" -Force
         $script:updatedTo = $ver
         Write-Log "已更新到版本 $ver，準備重新啟動"
         # 用一個獨立程序重啟兩個排程工作（本程序隨即結束）
