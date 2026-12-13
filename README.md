@@ -14,6 +14,8 @@
 pcwatch/
 ├─ server/            ← 放在伺服器電腦（你平常用的那台 Windows）
 │  ├─ server.js        伺服器程式（只用 Node.js 內建功能，不用 npm install）
+│  ├─ 伺服器一鍵安裝.bat 一鍵安裝（自動裝 Node＋設定全部）
+│  ├─ install-server.ps1 一鍵安裝本體
 │  ├─ public/index.html 管理看板
 │  ├─ data/packages/    上傳的安裝檔（自動建立）
 │  ├─ start-server.bat 手動啟動（測試用，會有黑視窗）
@@ -28,25 +30,26 @@ pcwatch/
    └─ uninstall.ps1    移除程式本體
 ```
 
-## 一、架伺服器（你的電腦）
+## 一、架伺服器（你的電腦，一鍵）
 
-1. 到 https://nodejs.org 安裝 **LTS 版**。
-2. 把 `server` 資料夾放到固定位置，例如 `C:\PCWatch\server`。
-3. 先雙擊 `start-server.bat` 試跑一次，畫面會顯示：
-   - 看板網址（例：`http://192.168.1.10:8787`）
-   - 管理密碼
-   - 電腦端金鑰
-   確認能用瀏覽器打開看板後，把這個視窗關掉。
-4. 用**系統管理員身分**開 PowerShell，執行：
-   ```
-   cd C:\PCWatch\server
-   powershell -ExecutionPolicy Bypass -File .\setup-server.ps1
-   ```
-   這會開防火牆 8787 埠，並設成開機自動執行，不用登入也會跑。之後不要再雙擊 `start-server.bat`，兩個同時開會搶同一個埠。
+1. 把整個 `server` 資料夾放到固定位置，建議 `C:\PCWatch\server`（別放在下載區或使用者資料夾，被清掉就失效）。
+2. **雙擊「伺服器一鍵安裝.bat」**，跳出權限視窗按「是」。它會自動：
+   - 用 winget 裝好 Node.js（如果還沒裝）
+   - 建立設定並**顯示管理密碼（只出現這一次，請記下來）**
+   - 開防火牆、設成開機自動執行（無視窗）、放上右下角托盤圖示
+3. 完成後畫面會顯示看板網址（例 `http://192.168.1.10:8787`），用瀏覽器打開、輸入剛剛的密碼即可。
 
-**這台電腦的 IP 最好固定。** IP 變了，學生電腦就找不到伺服器（請網管保留 DHCP 位址，或自己設成固定 IP）。
+需要網路（第一次要下載 Node）。沒有 winget 的舊系統，會提示你先到 https://nodejs.org 裝 LTS 版再重跑。
 
-改密碼：編輯 `server\data\config.json` 的 `adminPassword`，然後在「工作排程器」裡重新啟動 `PCWatch Server`。
+**這台電腦的 IP 最好固定**，IP 變了學生電腦會找不到伺服器。
+改密碼：看板「安裝說明」頁的「變更管理密碼」，或刪掉 `server\data\config.json` 重跑一鍵安裝。
+
+<details><summary>手動方式（進階／出問題時）</summary>
+
+1. 自己到 https://nodejs.org 裝 LTS 版。
+2. 雙擊 `start-server.bat` 試跑，看板打得開、記下密碼後關掉。
+3. 系統管理員身分執行 `setup-server.ps1`（開機自動執行＋防火牆＋托盤）。
+</details>
 
 ## 二、裝學生電腦
 

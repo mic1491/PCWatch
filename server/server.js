@@ -779,6 +779,13 @@ if (fs.existsSync(PFX)) {
     scheme = 'https';
   } catch (e) { console.error('讀取憑證失敗，改用 HTTP：', e.message); }
 }
+// --init：只建立設定、印出金鑰與網址後結束（給一鍵安裝用，密碼在上面建立設定時已印出一次）
+if (process.argv.includes('--init')) {
+  console.log('設定已就緒。');
+  console.log('  電腦端金鑰：' + config.agentKey);
+  for (const u of localUrls()) console.log('  看板網址：' + u);
+  process.exit(0);
+}
 if (!server) server = http.createServer(handler);
 global.__scheme = scheme;
 server.on('upgrade', (req, socket) => {
