@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PCWatch 電腦監控</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2330;--sub:#687083;--line:#e3e6ec;--brand:#2457d6;--ok:#1f9d55;--off:#9aa1ae;--warn:#d97706;--bad:#d64545;--r:10px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:14px/1.5 "Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+button,input,select{font:inherit}
+button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 12px;cursor:pointer;color:var(--ink)}
+button:hover{border-color:#b9c0cc}
+button.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+button.danger{color:var(--bad);border-color:#f0c4c4}
+button.danger:hover{background:#fdf1f1}
+button:disabled{opacity:.45;cursor:default}
+input[type=text],input[type=password],input[type=search],select{border:1px solid var(--line);border-radius:7px;padding:5px 9px;background:#fff}
+header{display:flex;align-items:center;gap:18px;padding:10px 20px;background:#1d2330;color:#fff;position:sticky;top:0;z-index:5}
+header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.5px}
+header .stat{color:#b8c0d0;font-size:13px}
+nav{display:flex;gap:4px;margin-left:12px}
+nav button{background:transparent;border:0;color:#c9d0dd;padding:6px 12px}
+nav button.on{background:rgba(255,255,255,.14);color:#fff}
+nav .badge{background:var(--bad);color:#fff;border-radius:9px;padding:0 6px;font-size:12px;margin-left:4px}
+header .sp{flex:1}
+header .logout{background:transparent;color:#c9d0dd;border-color:#465066}
+main{padding:16px 20px 80px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border-radius:20px;padding:3px 12px;font-size:13px}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:10px}
+.pc{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;cursor:pointer;position:relative;transition:box-shadow .15s}
+.pc:hover{box-shadow:0 2px 10px rgba(20,30,60,.08)}
+.pc.sel{outline:2px solid var(--brand);outline-offset:-1px}
+.pc.offline{opacity:.6}
+.pc .top{display:flex;align-items:center;gap:7px}
+.pc .top input{margin:0}
+.pc .nm{font-weight:700;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--off);flex:none}
+.dot.on{background:var(--ok)}
+.pc .meta{color:var(--sub);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc .bars{display:flex;gap:10px;margin-top:6px;font-size:12.5px}
+.bar{flex:1}
+.bar i{display:block;height:5px;background:#eceff4;border-radius:3px;overflow:hidden;margin-top:2px}
+.bar i b{display:block;height:100%;background:var(--brand)}
+.bar i b.hi{background:var(--bad)}
+.pc .net{font-size:12.5px;color:var(--sub);margin-top:5px;font-variant-numeric:tabular-nums}
+.pc .fg{font-size:12.5px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.pc .fg .win{display:inline-block;width:6px;height:6px;border-radius:1px;background:var(--brand);margin-right:5px;vertical-align:1px}
+.pc .fg .idle{color:var(--sub)}
+.pc .alert{position:absolute;top:8px;right:28px;background:var(--bad);color:#fff;border-radius:9px;font-size:11.5px;padding:0 6px}
+.group-h{font-weight:700;color:var(--sub);margin:16px 0 6px;font-size:13px}
+.batch{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#1d2330;color:#fff;border-radius:12px;padding:8px 10px 8px 16px;display:none;gap:6px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:6}
+.batch.show{display:flex}
+.batch button{background:#2d3547;color:#fff;border-color:#465066}
+.batch button.danger{color:#ffb4b4}
+.empty{color:var(--sub);text-align:center;padding:60px 20px;background:#fff;border:1px dashed var(--line);border-radius:var(--r)}
+table{border-collapse:collapse;width:100%;background:#fff}
+th,td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top}
+th{color:var(--sub);font-weight:600;background:#fafbfc;position:sticky;top:0}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.panel{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-bottom:14px}
+.panel h3{margin:0 0 8px;font-size:15px}
+.muted{color:var(--sub)}
+.tag{display:inline-block;border-radius:5px;padding:0 6px;font-size:12px;background:#eef1f6}
+.tag.kill{background:#fdecec;color:var(--bad)}
+.tag.warn{background:#fff4e0;color:var(--warn)}
+.tag.ok{background:#e7f6ed;color:var(--ok)}
+.tag.fail{background:#fdecec;color:var(--bad)}
+.tag.help{background:#e8efff;color:var(--brand)}
+.acked{opacity:.5}
+details summary{cursor:pointer;color:var(--brand)}
+details[open] summary{margin-bottom:6px}
+code,pre{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
+pre{background:#1d2330;color:#e6e9ef;padding:12px;border-radius:8px;white-space:pre-wrap;word-break:break-all;margin:6px 0}
+/* drawer */
+.shade{position:fixed;inset:0;background:rgba(15,20,35,.3);display:none;z-index:8}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,100%);background:var(--bg);box-shadow:-6px 0 30px rgba(0,0,0,.15);display:none;flex-direction:column;z-index:9}
+.open .shade{display:block}.open .drawer{display:flex}
+.dh{background:#fff;border-bottom:1px solid var(--line);padding:12px 16px}
+.dh .t{display:flex;align-items:center;gap:8px}
+.dh h2{margin:0;font-size:18px;flex:1}
+.dh .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.tabs{display:flex;gap:2px;margin-top:10px}
+.tabs button{border:0;border-radius:7px 7px 0 0;background:transparent;color:var(--sub)}
+.tabs button.on{background:var(--bg);color:var(--ink);font-weight:700}
+.db{flex:1;overflow:auto;padding:14px 16px}
+dl{display:grid;grid-template-columns:110px 1fr;gap:4px 12px;margin:0}
+dt{color:var(--sub)}dd{margin:0;word-break:break-all}
+.kv input{width:160px}
+canvas{width:100%;height:220px;background:#fff;border:1px solid var(--line);border-radius:8px}
+.legend{display:flex;gap:16px;font-size:13px;margin:6px 0}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--c)}
+#login{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:20}
+#login form{background:#fff;padding:28px;border-radius:14px;border:1px solid var(--line);width:300px;display:flex;flex-direction:column;gap:10px}
+#login h2{margin:0 0 4px}
+.err{color:var(--bad);font-size:13px;min-height:18px}
+#toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#1d2330;color:#fff;padding:8px 16px;border-radius:8px;display:none;z-index:30}
+.bl-row{display:flex;gap:6px;margin-bottom:6px;align-items:center}
+.bl-row input[name=pattern]{width:200px}.bl-row input[name=note]{flex:1}
+#shotWrap img{max-width:100%;border:1px solid var(--line);border-radius:8px;display:block;background:#000}
+.wtile{background:var(--card);border:0.5px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer}
+.wtile .cap{padding:6px 9px;font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.wtile .cap .nm{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wtile .thumb{width:100%;aspect-ratio:16/10;object-fit:cover;background:#111;display:block}
+.wtile .ph{width:100%;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center;color:var(--sub);background:#f0f2f5;font-size:13px}
+.wtile .wfg{padding:0 9px 8px;font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#shotBig{position:fixed;inset:4% 4% auto 4%;max-height:92%;z-index:13;display:none;flex-direction:column;align-items:center}
+#shotBig.show{display:flex}#shotShade.show{display:block}
+#shotBig img{max-width:100%;max-height:85vh;border-radius:8px;box-shadow:0 10px 50px rgba(0,0,0,.5);background:#000}
+#shotBigCap{color:#fff;margin-top:8px;font-size:14px;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <form id="loginForm">
+    <h2>PCWatch 電腦監控</h2>
+    <div class="muted">請輸入管理密碼</div>
+    <input type="password" id="pw" autocomplete="current-password" autofocus>
+    <div class="err" id="loginErr"></div>
+    <button class="pri" type="submit">登入</button>
+  </form>
+</div>
+
+<header>
+  <h1>PCWatch</h1>
+  <span class="stat" id="hstat"></span>
+  <nav>
+    <button data-view="pcs" class="on">電腦</button>
+    <button data-view="wall">畫面牆</button>
+    <button data-view="alerts">警示<span class="badge" id="abadge" hidden></span></button>
+    <button data-view="bl">程式黑名單</button>
+    <button data-view="auto">自動化</button>
+    <button data-view="deploy">派送</button>
+    <button data-view="stats">統計紀錄</button>
+    <button data-view="setup">安裝說明</button>
+  </nav>
+  <span class="sp"></span>
+  <button class="logout" id="logout">登出</button>
+</header>
+
+<main>
+  <section id="v-pcs">
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="搜尋名稱、IP、MAC、使用者">
+      <label><input type="checkbox" id="onlyOnline"> 只顯示在線</label>
+      <div class="chips" id="groups"></div>
+      <span class="sp" style="flex:1"></span>
+      <button id="selAll">全選</button>
+    </div>
+    <div id="grid"></div>
+  </section>
+  <section id="v-alerts" hidden>
+    <div class="toolbar"><button id="ackAll">全部標為已讀</button><span class="muted">學生按「請求協助」、偵測到黑名單程式、新電腦加入時，都會出現在這裡</span></div>
+    <div id="alertList"></div>
+  </section>
+  <section id="v-bl" hidden>
+    <div class="panel">
+      <h3>程式黑名單</h3>
+      <p class="muted" style="margin-top:0">填程式名稱，不用加 .exe，可以用 * 當萬用字元，例如 <code>roblox*</code>、<code>minecraft*</code>、<code>steam</code>。<br>
+      「警示」只會在看板上提醒你；「自動結束」會立刻關掉程式並跳訊息告訴學生。電腦約每 5 秒檢查一次。<br>
+      不知道程式名稱？打開某台電腦的「程式」分頁就看得到，也可以直接按「加入黑名單」。</p>
+      <div id="blRows"></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button id="blAdd">＋ 新增一列</button><button class="pri" id="blSave">儲存並套用到所有電腦</button></div>
+    </div>
+  </section>
+  <section id="v-wall" hidden>
+    <div class="toolbar">
+      <button class="pri" id="wallShot">擷取所有在線電腦的畫面</button>
+      <label><input type="checkbox" id="wallAuto"> 每 30 秒自動更新</label>
+      <span class="muted" id="wallMsg"></span>
+    </div>
+    <div class="grid" id="wallGrid"></div>
+  </section>
+  <section id="v-auto" hidden>
+    <div class="panel">
+      <h3>排程</h3>
+      <p class="muted" style="margin-top:0">定時自動對電腦做一件事,例如每天放學鎖機、上課時間傳提醒。時間用伺服器電腦的本地時間。</p>
+      <div id="schRows"></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button id="schAdd">＋ 新增排程</button><button class="pri" id="schSave">儲存排程</button></div>
+    </div>
+    <div class="panel">
+      <h3>視窗規則</h3>
+      <p class="muted" style="margin-top:0">偵測到電腦畫面上的視窗標題含有關鍵字時自動反應,例如標題含 <code>roblox</code> 就鎖機、含 <code>youtube</code> 就傳提醒。可用 * 當萬用字元。這是比對「視窗標題」,抓得到瀏覽器裡的遊戲和網站;要直接關掉程式請用「程式黑名單」。</p>
+      <div id="ruleRows"></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button id="ruleAdd">＋ 新增規則</button><button class="pri" id="ruleSave">儲存規則</button></div>
+    </div>
+  </section>
+  <section id="v-deploy" hidden>
+    <div class="panel" style="border-color:#f0c4c4;background:#fdf7f7">
+      <h3 style="margin-top:0">派送軟體或指令</h3>
+      <p class="muted" style="margin:0">把安裝檔或指令送到選定的電腦，以系統管理員（SYSTEM）身分安靜執行。這個功能權限很大，請確認來源安全。每次派送都要再確認一次，結果會記在各電腦的「紀錄」分頁。</p>
+    </div>
+    <div class="panel">
+      <h3>派送對象</h3>
+      <label>送到：<select id="depTarget"></select></label>
+      <span class="muted" id="depTargetN"></span>
+    </div>
+    <div class="panel">
+      <h3>安裝檔</h3>
+      <p class="muted" style="margin-top:0">接受 .msi / .exe / .ps1 / .bat，上限 300MB。安裝參數可留空（MSI 預設用 <code>/qn /norestart</code> 安靜安裝）。</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">
+        <input type="file" id="depFile" accept=".msi,.exe,.ps1,.bat,.cmd">
+        <input type="text" id="depName" placeholder="顯示名稱，例：Chrome" style="width:160px">
+        <input type="text" id="depArgs" placeholder="安裝參數（可留空）" style="width:200px">
+        <button class="pri" id="depUpload">上傳</button>
+        <span class="muted" id="depUpMsg"></span>
+      </div>
+      <div id="depPkgs"></div>
+    </div>
+    <div class="panel">
+      <h3>執行指令</h3>
+      <p class="muted" style="margin-top:0">一段 PowerShell 指令，以 SYSTEM 身分執行。例如 <code>Stop-Service Spooler; Start-Service Spooler</code> 重啟列印服務。</p>
+      <textarea id="depCmd" style="width:100%;height:90px;font-family:Consolas,monospace" placeholder="輸入 PowerShell 指令"></textarea>
+      <div style="margin-top:8px"><button class="pri" id="depRun">執行指令</button> <span class="muted" id="depRunMsg"></span></div>
+    </div>
+  </section>
+  <section id="v-stats" hidden>
+    <div class="toolbar">
+      <label>統計區間：<select id="stDays"><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select></label>
+      <span class="sp" style="flex:1"></span>
+      <a id="stCsv" href="/api/events.csv"><button>下載紀錄 CSV</button></a>
+    </div>
+    <div class="grid" id="stCards" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:14px">
+      <div class="panel"><h3>最常觸發的視窗規則</h3><div id="stRules"></div></div>
+      <div class="panel"><h3>最常被擋的程式</h3><div id="stProgs"></div></div>
+      <div class="panel"><h3>使用時數最多的電腦</h3><div id="stUse"></div></div>
+      <div class="panel"><h3>USB 插入最多的電腦</h3><div id="stUsb"></div></div>
+    </div>
+    <div class="panel" style="margin-top:14px">
+      <h3>完整事件紀錄</h3>
+      <div class="toolbar">
+        <select id="evKind"><option value="">全部類型</option></select>
+        <span class="muted" id="evCount"></span>
+      </div>
+      <div id="evList"></div>
+    </div>
+  </section>
+  <section id="v-setup" hidden><div id="setupBox"></div></section>
+</main>
+
+<div class="shade" id="shotShade" style="z-index:12"></div>
+<div id="shotBig"><img id="shotBigImg" alt="畫面"><div id="shotBigCap"></div></div>
+
+<div class="batch" id="batch">
+  <span id="batchN"></span>
+  <button data-b="message">傳訊息</button>
+  <button data-b="lock">鎖定</button>
+  <button data-b="restart" class="danger">重新開機</button>
+  <button data-b="shutdown" class="danger">關機</button>
+  <button data-b="cancel">取消關機</button>
+  <button data-b="clear">取消選取</button>
+</div>
+
+<div id="dwrap">
+  <div class="shade" id="shade"></div>
+  <div class="drawer">
+    <div class="dh">
+      <div class="t"><span class="dot" id="dDot"></span><h2 id="dName"></h2><button id="dClose">關閉</button></div>
+      <div class="muted" id="dSub"></div>
+      <div class="acts">
+        <button id="dRemote" class="pri">遠端控制</button>
+        <button data-d="message">傳訊息</button>
+        <button data-d="lock">鎖定</button>
+        <button data-d="restart" class="danger">重新開機</button>
+        <button data-d="shutdown" class="danger">關機</button>
+        <button data-d="cancel">取消關機</button>
+        <button data-d="inventory">重新盤點</button>
+      </div>
+      <div class="tabs">
+        <button data-t="info" class="on">概要</button>
+        <button data-t="screen">畫面</button>
+        <button data-t="procs">程式</button>
+        <button data-t="net">流量</button>
+        <button data-t="log">紀錄</button>
+      </div>
+    </div>
+    <div class="db">
+      <div id="t-info"></div>
+      <div id="t-screen" hidden>
+        <div class="toolbar"><button class="pri" id="shotBtn">重新截圖</button><span class="muted" id="shotMsg"></span></div>
+        <div id="shotWrap"></div>
+      </div>
+      <div id="t-procs" hidden>
+        <div class="toolbar">
+          <input type="search" id="pq" placeholder="搜尋程式">
+          <label><input type="checkbox" id="pUser" checked> 只看使用者開的程式</label>
+          <span class="muted" id="pAt"></span>
+        </div>
+        <table><thead><tr><th>程式</th><th>PID</th><th>使用者</th><th class="num">記憶體</th><th class="num">CPU 秒</th><th></th></tr></thead><tbody id="pBody"></tbody></table>
+        <h3 style="margin:1.2rem 0 .4rem;font-size:15px">對外網路連線 <span class="muted" style="font-weight:400">(抓遊戲、下載用；只列校外位址)</span></h3>
+        <table><thead><tr><th>程式</th><th>PID</th><th>對方位址</th></tr></thead><tbody id="cBody"></tbody></table>
+      </div>
+      <div id="t-net" hidden>
+        <div class="legend"><span style="--c:#2457d6">下載 <b id="nRx"></b></span><span style="--c:#e07b28">上傳 <b id="nTx"></b></span><span class="muted">最近 30 分鐘，每 5 秒一點</span></div>
+        <canvas id="chart" width="1400" height="440"></canvas>
+        <p class="muted">這是整台電腦所有網卡的總流量。Windows 沒有簡單的方法分出每個程式用了多少流量，所以這裡不分程式。</p>
+      </div>
+      <div id="t-log" hidden></div>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtB = (b) => { b = +b || 0; if (b < 1024) return b.toFixed(0) + ' B/s'; if (b < 1048576) return (b / 1024).toFixed(1) + ' KB/s'; return (b / 1048576).toFixed(2) + ' MB/s'; };
+const fmtT = (t) => { if (!t) return '—'; const d = new Date(t); return d.toLocaleString('zh-TW', { hour12: false }); };
+const ago = (t) => { if (!t) return '從未'; const s = Math.round((Date.now() - t) / 1000); if (s < 60) return s + ' 秒前'; if (s < 3600) return Math.round(s / 60) + ' 分鐘前'; if (s < 86400) return Math.round(s / 3600) + ' 小時前'; return Math.round(s / 86400) + ' 天前'; };
+
+function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => (el.style.display = 'none'), 2600); }
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.status === 401 && path !== '/api/login') { showLogin(); throw new Error('login'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// ---------- 登入 ----------
+function showLogin() { $('#login').hidden = false; $('#pw').focus(); }
+$('#loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try { await api('/api/login', { password: $('#pw').value }); $('#login').hidden = true; $('#pw').value = ''; refresh(); }
+  catch (err) { $('#loginErr').textContent = err.message; }
+};
+$('#logout').onclick = async () => { await fetch('/api/logout'); showLogin(); };
+
+// ---------- 分頁 ----------
+let view = 'pcs';
+$$('nav button').forEach((b) => (b.onclick = () => {
+  view = b.dataset.view;
+  $$('nav button').forEach((x) => x.classList.toggle('on', x === b));
+  for (const v of ['pcs', 'wall', 'alerts', 'bl', 'auto', 'deploy', 'stats', 'setup']) $('#v-' + v).hidden = v !== view;
+  if (view === 'alerts') loadAlerts();
+  if (view === 'bl') loadBl();
+  if (view === 'setup') loadSetup();
+  if (view === 'wall') renderWall();
+  if (view === 'deploy') loadDeploy();
+  if (view === 'auto') loadAuto();
+  if (view === 'stats') loadStats();
+}));
+
+// ---------- 電腦清單 ----------
+let machines = [], selected = new Set(), group = '';
+async function refresh() {
+  try {
+    const s = await api('/api/state');
+    machines = s.machines;
+    const on = machines.filter((m) => m.online).length;
+    $('#hstat').textContent = `在線 ${on} ／ 共 ${machines.length} 台`;
+    const ab = $('#abadge'); ab.hidden = !s.unacked; ab.textContent = s.unacked;
+    renderGrid();
+    if (view === 'alerts') loadAlerts();
+    if (view === 'wall') renderWall();
+  } catch (e) {}
+}
+function renderGroups() {
+  const gs = [...new Set(machines.map((m) => m.group).filter(Boolean))].sort();
+  const html = gs.length ? [`<button class="chip ${group === '' ? 'on' : ''}" data-g="">全部</button>`, ...gs.map((g) => `<button class="chip ${group === g ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`)].join('') : '';
+  if ($('#groups').innerHTML !== html) $('#groups').innerHTML = html;
+}
+$('#groups').onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) { group = b.dataset.g; renderGrid(); } };
+function visible() {
+  const q = $('#q').value.trim().toLowerCase();
+  return machines.filter((m) => (!group || m.group === group) && (!$('#onlyOnline').checked || m.online) &&
+    (!q || [m.name, m.label, m.ip, m.mac, m.user, m.group].join(' ').toLowerCase().includes(q)));
+}
+function card(m) {
+  const cpu = m.cpu ?? 0, mem = m.mem ?? 0;
+  return `<div class="pc ${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}">
+    ${m.alerts ? `<span class="alert">⚠ ${m.alerts}</span>` : ''}
+    <div class="top"><input type="checkbox" ${selected.has(m.id) ? 'checked' : ''}><span class="nm" title="${esc(m.name)}">${esc(m.label || m.name)}</span><span class="dot ${m.online ? 'on' : ''}"></span></div>
+    <div class="meta">${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : '離線 · ' + ago(m.lastSeen)}</div>
+    <div class="meta">${esc(m.ip)}${m.label ? ' · ' + esc(m.name) : ''}</div>
+    ${m.online ? `<div class="fg" title="${esc(m.fg)}"><i class="win"></i>${m.fg ? esc(m.fg) : '<span class="muted">—</span>'}${m.idle != null && m.idle >= 300 ? ` <span class="idle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</div>
+    <div class="bars"><div class="bar">CPU ${cpu}%<i><b class="${cpu > 85 ? 'hi' : ''}" style="width:${cpu}%"></b></i></div><div class="bar">記憶體 ${mem}%<i><b class="${mem > 90 ? 'hi' : ''}" style="width:${mem}%"></b></i></div></div>
+    <div class="net">↓ ${fmtB(m.rx)}　↑ ${fmtB(m.tx)}</div>` : ''}
+  </div>`;
+}
+function renderGrid() {
+  renderGroups();
+  const list = visible().sort((a, b) => (a.group || '~').localeCompare(b.group || '~', 'zh-Hant') || (a.label || a.name).localeCompare(b.label || b.name, 'zh-Hant', { numeric: true }));
+  let html = '';
+  if (!machines.length) html = `<div class="empty">還沒有電腦連上來。請到「安裝說明」照步驟在學生電腦上安裝。</div>`;
+  else if (!list.length) html = `<div class="empty">沒有符合條件的電腦</div>`;
+  else {
+    let cur = null;
+    for (const m of list) {
+      if (!group && m.group !== cur && machines.some((x) => x.group)) { if (cur !== null) html += '</div>'; cur = m.group; html += `<div class="group-h">${esc(m.group || '未分組')}</div><div class="grid">`; }
+      else if (cur === null) { cur = m.group; html += '<div class="grid">'; }
+      html += card(m);
+    }
+    html += '</div>';
+  }
+  $('#grid').innerHTML = html;
+  for (const id of [...selected]) if (!machines.some((m) => m.id === id)) selected.delete(id);
+  $('#batch').classList.toggle('show', selected.size > 0);
+  $('#batchN').textContent = `已選 ${selected.size} 台`;
+}
+$('#q').oninput = renderGrid;
+$('#onlyOnline').onchange = renderGrid;
+$('#grid').onclick = (e) => {
+  const c = e.target.closest('.pc'); if (!c) return;
+  const id = c.dataset.id;
+  if (e.target.matches('input[type=checkbox]')) { e.target.checked ? selected.add(id) : selected.delete(id); renderGrid(); return; }
+  openDrawer(id);
+};
+$('#selAll').onclick = () => { const v = visible(); const all = v.every((m) => selected.has(m.id)); v.forEach((m) => (all ? selected.delete(m.id) : selected.add(m.id))); renderGrid(); };
+
+// ---------- 指令 ----------
+async function command(ids, type, nameForConfirm) {
+  if (!ids.length) return;
+  const who = ids.length === 1 ? nameForConfirm : `${ids.length} 台電腦`;
+  const args = {};
+  if (type === 'message') {
+    const t = prompt(`要傳給 ${who} 的訊息：`); if (!t) return; args.text = t;
+  }
+  if (type === 'shutdown' || type === 'restart') {
+    const what = type === 'shutdown' ? '關機' : '重新開機';
+    const d = prompt(`確定要讓 ${who}${what}？\n使用者會看到倒數提示。請輸入幾秒後執行（5～3600）：`, '30');
+    if (d === null) return; args.delay = parseInt(d, 10) || 30;
+  }
+  if (type === 'lock' && ids.length > 1 && !confirm(`確定要鎖定 ${who}？`)) return;
+  try {
+    const r = await api('/api/command', { ids, type, args });
+    toast(`已送出給 ${r.sent} 台` + (r.offline ? `（其中 ${r.offline} 台離線，60 秒內沒連上就作廢）` : ''));
+    if (cur) loadDrawer();
+  } catch (e) { toast('失敗：' + e.message); }
+}
+$('#batch').onclick = (e) => {
+  const b = e.target.closest('[data-b]'); if (!b) return;
+  if (b.dataset.b === 'clear') { selected.clear(); renderGrid(); return; }
+  command([...selected], b.dataset.b);
+};
+
+// ---------- 詳細資料 ----------
+let cur = null, curData = null, tab = 'info';
+function openDrawer(id) { cur = id; curData = null; $('#dwrap').classList.add('open'); setTab('info'); $('#t-info').innerHTML = '<p class="muted">載入中…</p>'; loadDrawer(); }
+function closeDrawer() { cur = null; $('#dwrap').classList.remove('open'); }
+$('#dClose').onclick = closeDrawer; $('#shade').onclick = closeDrawer;
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if ($('#shotBig').classList.contains('show')) closeBig(); else closeDrawer(); } });
+function setTab(t) { tab = t; $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t)); for (const x of ['info', 'screen', 'procs', 'net', 'log']) $('#t-' + x).hidden = x !== t; if (curData) renderDrawer(); }
+$$('.tabs button').forEach((b) => (b.onclick = () => setTab(b.dataset.t)));
+$$('[data-d]').forEach((b) => (b.onclick = () => curData && command([cur], b.dataset.d, curData.summary.label || curData.summary.name)));
+$('#dRemote').onclick = () => { if (!curData) return; const n = curData.summary.label || curData.summary.name; window.open('/remote.html?id=' + encodeURIComponent(cur) + '&name=' + encodeURIComponent(n), 'pcwatch_vnc_' + cur, 'width=1200,height=800'); };
+
+async function loadDrawer() {
+  if (!cur) return;
+  try { curData = await api('/api/machine?id=' + encodeURIComponent(cur)); renderDrawer(); }
+  catch (e) { if (e.message === 'not found') closeDrawer(); }
+}
+function renderDrawer() {
+  const d = curData, s = d.summary, m = d.machine, inv = m.inv || {}, st = d.live.stat || {};
+  $('#dName').textContent = s.label || s.name;
+  $('#dDot').className = 'dot ' + (s.online ? 'on' : '');
+  $('#dSub').textContent = `${s.online ? '在線' : '離線（最後回報 ' + ago(s.lastSeen) + '）'} · ${s.ip} · ${s.user || '沒有人登入'}`;
+  if (tab === 'info') renderInfo(d, s, m, inv, st);
+  if (tab === 'screen') renderScreen();
+  if (tab === 'procs') renderProcs();
+  if (tab === 'net') renderNet();
+  if (tab === 'log') renderLog();
+}
+let shotPoll = null;
+function renderScreen() {
+  const at = curData.live.shotAt;
+  const wrap = $('#shotWrap');
+  if (at) {
+    const src = '/api/shot?id=' + encodeURIComponent(cur) + '&t=' + at;
+    if (!wrap.firstChild || wrap.dataset.at !== String(at)) {
+      wrap.dataset.at = at;
+      wrap.innerHTML = `<img src="${src}" alt="畫面" style="cursor:zoom-in">`;
+      wrap.firstChild.onclick = () => bigShot(src, (curData.summary.label || curData.summary.name) + '　' + fmtT(at));
+    }
+    $('#shotMsg').textContent = '擷取於 ' + ago(at);
+  } else {
+    wrap.innerHTML = '<p class="muted">還沒有畫面。按「重新截圖」擷取這台電腦目前的畫面。</p>';
+    wrap.dataset.at = '';
+  }
+}
+async function shoot(ids, label) {
+  try {
+    const r = await api('/api/command', { ids, type: 'screenshot', args: {} });
+    return r;
+  } catch (e) { toast('截圖失敗：' + e.message); return null; }
+}
+$('#shotBtn').onclick = async () => {
+  $('#shotMsg').textContent = '擷取中…（約 3～6 秒）';
+  const before = curData.live.shotAt || 0;
+  const r = await shoot([cur]);
+  if (!r) return;
+  if (r.offline) { $('#shotMsg').textContent = '這台電腦離線，無法截圖。'; return; }
+  let n = 0;
+  clearInterval(shotPoll);
+  shotPoll = setInterval(async () => {
+    if (!cur || tab !== 'screen' || ++n > 12) { clearInterval(shotPoll); return; }
+    await loadDrawer();
+    if ((curData.live.shotAt || 0) > before) { clearInterval(shotPoll); renderScreen(); }
+  }, 1000);
+};
+function bigShot(src, cap) {
+  $('#shotBigImg').src = src;
+  $('#shotBigCap').textContent = cap || '';
+  $('#shotShade').classList.add('show'); $('#shotBig').classList.add('show');
+}
+function closeBig() { $('#shotShade').classList.remove('show'); $('#shotBig').classList.remove('show'); $('#shotBigImg').src = ''; }
+$('#shotShade').onclick = closeBig;
+$('#shotBigImg').onclick = closeBig;
+function renderInfo(d, s, m, inv, st) {
+  if (document.activeElement && document.activeElement.closest('#t-info')) return; // 正在編輯就不重畫
+  const act = d.live.act;
+  const disks = (inv.disks || []).map((x) => {
+    const h = (inv.health || []).find((y) => true);
+    return `${esc(x.d)} 共 ${x.size} GB，剩 ${x.free} GB${x.free / x.size < 0.1 ? ' <span class="tag fail">空間不足</span>' : ''}`;
+  }).join('<br>');
+  const health = (inv.health || []).map((h) => `${esc(h.name)} ${h.size} GB <span class="tag ${h.health === 'Healthy' ? 'ok' : 'fail'}">${esc(h.health || '?')}</span> <span class="muted">${esc(h.type || '')}</span>`).join('<br>');
+  const nics = (inv.nics || []).map((n) => `<b>${esc(n.name)}</b> ${esc(n.status)} ${esc(n.speed)}<br><code>${esc(n.mac)}</code> ${esc(n.ip)}<br><span class="muted">${esc(n.desc)}</span>`).join('<br>');
+  const monitors = (inv.monitors || []).map((x) => `${esc(x.maker)} ${esc(x.model || '螢幕')}${x.res ? ' · ' + esc(x.res) : ''}${x.serial ? ' <span class="muted">序號 ' + esc(x.serial) + '</span>' : ''}`).join('<br>');
+  const printers = (inv.printers || []).map((x) => `${esc(x.name)}${x.default ? ' <span class="tag ok">預設</span>' : ''}${x.network ? ' <span class="muted">網路</span>' : ''}`).join('<br>');
+  const av = (inv.av || []).map((x) => `${esc(x.name)} <span class="tag ${x.enabled ? 'ok' : 'fail'}">${x.enabled ? '啟用中' : '未啟用'}</span>${x.enabled && !x.updated ? ' <span class="tag warn">病毒碼過舊</span>' : ''}`).join('<br>');
+  const sec = inv.sec || {};
+  const sw = inv.software || [];
+  const fmtIdle = (n) => n == null ? '—' : n < 60 ? n + ' 秒' : Math.round(n / 60) + ' 分鐘';
+  $('#t-info').innerHTML = `
+  <div class="panel kv"><dl>
+    <dt>標籤</dt><dd><input type="text" id="mLabel" value="${esc(m.label)}" placeholder="例：圖書館 19 號"></dd>
+    <dt>群組</dt><dd><input type="text" id="mGroup" value="${esc(m.group)}" placeholder="例：圖書館、電腦教室一" list="glist"> <button id="mSave">儲存</button>
+      <datalist id="glist">${[...new Set(machines.map((x) => x.group).filter(Boolean))].map((g) => `<option value="${esc(g)}">`).join('')}</datalist></dd>
+  </dl></div>
+  ${s.online ? `<div class="panel"><h3>目前活動</h3><dl>
+    <dt>最前景視窗</dt><dd>${act && act.fg ? esc(act.fg) : '<span class="muted">—</span>'}</dd>
+    <dt>閒置時間</dt><dd>${act ? fmtIdle(act.idle) : '<span class="muted">需要托盤執行中</span>'}</dd>
+    <dt>開啟的視窗</dt><dd>${act && act.wins && act.wins.length ? `<details><summary>${act.wins.length} 個</summary>${act.wins.map(esc).join('<br>')}</details>` : '<span class="muted">—</span>'}</dd>
+  </dl></div>` : ''}
+  <div class="panel"><h3>系統</h3><dl>
+    <dt>電腦名稱</dt><dd>${esc(inv.name || m.name)}${inv.domain ? ' <span class="muted">（' + esc(inv.domain) + '）</span>' : ''}</dd>
+    <dt>Windows</dt><dd>${esc(inv.os)} ${esc(inv.ver)} <span class="muted">組建 ${esc(inv.build)} · ${esc(inv.arch)}</span></dd>
+    <dt>安裝日期</dt><dd>${esc(inv.installed)}</dd>
+    <dt>開機時間</dt><dd>${esc(inv.boot)}${st.uptimeH != null ? ` <span class="muted">（已開 ${st.uptimeH} 小時）</span>` : ''}</dd>
+    <dt>登入者</dt><dd>${esc(st.user || '沒有人登入')}</dd>
+  </dl></div>
+  <div class="panel"><h3>硬體</h3><dl>
+    <dt>廠牌型號</dt><dd>${esc(inv.maker)} ${esc(inv.model)}</dd>
+    <dt>序號</dt><dd>${esc(inv.serial)}</dd>
+    <dt>CPU</dt><dd>${esc(inv.cpu)} <span class="muted">${inv.cores || ''} 核 ${inv.threads || ''} 緒</span>　目前 ${st.cpu ?? '—'}%</dd>
+    <dt>記憶體</dt><dd>${inv.ramGB || '—'} GB　目前用了 ${st.memUsed ? (st.memUsed / 1024).toFixed(1) + ' GB' : '—'}</dd>
+    <dt>顯示卡</dt><dd>${(inv.gpu || []).map(esc).join('<br>')}</dd>
+    <dt>硬碟</dt><dd>${disks || '—'}</dd>
+    <dt>硬碟健康</dt><dd>${health || '—'}</dd>
+    <dt>螢幕</dt><dd>${monitors || '—'}</dd>
+    <dt>印表機</dt><dd>${printers || '—'}</dd>
+    <dt>網卡</dt><dd>${nics || '—'}</dd>
+  </dl></div>
+  <div class="panel"><h3>安全狀態</h3><dl>
+    <dt>防毒</dt><dd>${av || '<span class="muted">—</span>'}</dd>
+    <dt>防火牆</dt><dd>${sec.firewall == null ? '—' : (sec.firewall.length ? '<span class="tag ok">開啟（' + sec.firewall.map(esc).join('、') + '）</span>' : '<span class="tag fail">全部關閉</span>')}</dd>
+    <dt>BitLocker</dt><dd>${sec.bitlocker ? (sec.bitlocker === 'On' ? '<span class="tag ok">已加密</span>' : '<span class="muted">' + esc(sec.bitlocker) + '</span>') : '—'}</dd>
+    <dt>Windows 啟用</dt><dd>${sec.activated == null ? '—' : (sec.activated ? '<span class="tag ok">已啟用</span>' : '<span class="tag warn">未啟用</span>')}</dd>
+    <dt>最近更新</dt><dd>${esc(sec.lastUpdate) || '—'}</dd>
+    <dt>管理員帳號</dt><dd>${(sec.admins && sec.admins.length) ? sec.admins.map((a) => esc(a.replace(/^.*\\/, ''))).join('、') : '—'}</dd>
+  </dl></div>
+  <div class="panel"><h3>已安裝軟體 <span class="muted">(${sw.length})</span></h3>
+    ${sw.length ? `<details><summary>展開清單</summary><table><tr><th>名稱</th><th>版本</th><th>發行者</th></tr>${sw.map((x) => `<tr><td>${esc(x.n)}</td><td>${esc(x.v)}</td><td class="muted">${esc(x.pub)}</td></tr>`).join('')}</table></details>` : '<p class="muted">尚未盤點</p>'}
+  </div>
+  <div class="panel"><dl>
+    <dt>首次加入</dt><dd>${fmtT(m.firstSeen)}</dd>
+    <dt>盤點時間</dt><dd>${fmtT(m.invAt)}</dd>
+    <dt>程式版本</dt><dd>${esc(m.agentVer) || '—'}</dd>
+    <dt>識別碼</dt><dd><code>${esc(m.id)}</code></dd>
+  </dl>
+  <p><button class="danger" id="mDel">從清單移除這台</button> <span class="muted">電腦如果還裝著程式，下次回報又會出現。</span></p></div>`;
+  $('#mSave').onclick = async () => { await api('/api/meta', { id: cur, label: $('#mLabel').value, group: $('#mGroup').value }); toast('已儲存'); document.activeElement.blur(); refresh(); loadDrawer(); };
+  $('#mDel').onclick = async () => { if (!confirm('確定從清單移除？')) return; await api('/api/delete', { id: cur }); closeDrawer(); refresh(); };
+}
+function renderProcs() {
+  const L = curData.live;
+  const q = $('#pq').value.trim().toLowerCase();
+  const onlyUser = $('#pUser').checked;
+  const list = (L.procs || []).filter((p) => (!onlyUser || p.s > 0) && (!q || p.n.toLowerCase().includes(q)))
+    .sort((a, b) => b.m - a.m);
+  $('#pAt').textContent = L.procsAt ? `${list.length} 個 · 更新於 ${ago(L.procsAt)}` : '等待電腦回報…';
+  $('#pBody').innerHTML = list.map((p) => `<tr><td>${esc(p.n)}</td><td>${p.p}</td><td>${esc((p.u || '').replace(/^.*\\/, ''))}</td><td class="num">${p.m} MB</td><td class="num">${p.c}</td>
+    <td><button class="danger" data-kill="${p.p}" data-n="${esc(p.n)}">結束</button> <button data-bl="${esc(p.n)}">加入黑名單</button></td></tr>`).join('') ||
+    '<tr><td colspan="6" class="muted">沒有資料</td></tr>';
+  const conns = curData.live.conns || [];
+  $('#cBody').innerHTML = conns.map((c) => `<tr><td>${esc(c.proc)}</td><td>${c.pid}</td><td><code>${esc(c.remote)}</code></td></tr>`).join('') ||
+    '<tr><td colspan="3" class="muted">沒有對外連線</td></tr>';
+}
+$('#pq').oninput = renderProcs; $('#pUser').onchange = renderProcs;
+$('#pBody').onclick = async (e) => {
+  const k = e.target.closest('[data-kill]');
+  if (k) {
+    if (!confirm(`結束 ${k.dataset.n}（PID ${k.dataset.kill}）？`)) return;
+    try { await api('/api/command', { ids: [cur], type: 'kill', args: { pid: +k.dataset.kill, name: k.dataset.n } }); toast('已送出結束指令'); } catch (err) { toast(err.message); }
+  }
+  const b = e.target.closest('[data-bl]');
+  if (b) {
+    const kill = confirm(`把 ${b.dataset.bl} 加入黑名單。\n\n按「確定」＝偵測到就自動結束\n按「取消」＝只在看板上警示`);
+    const bl = await api('/api/blacklist');
+    if (!bl.items.some((i) => i.pattern === b.dataset.bl.toLowerCase())) bl.items.push({ pattern: b.dataset.bl, action: kill ? 'kill' : 'warn', note: '' });
+    await api('/api/blacklist', { items: bl.items });
+    toast(`已加入黑名單（${kill ? '自動結束' : '警示'}）`);
+  }
+};
+function renderNet() {
+  const L = curData.live;
+  $('#nRx').textContent = fmtB(L.net && L.net.rx); $('#nTx').textContent = fmtB(L.net && L.net.tx);
+  const cv = $('#chart'), g = cv.getContext('2d'), W = cv.width, H = cv.height, P = { l: 110, r: 20, t: 20, b: 40 };
+  g.clearRect(0, 0, W, H);
+  const h = L.hist || [];
+  const now = Date.now(), span = 30 * 60e3;
+  const max = Math.max(1024, ...h.map((x) => Math.max(x[1], x[2]))) * 1.15;
+  g.font = '22px sans-serif'; g.fillStyle = '#687083'; g.strokeStyle = '#e3e6ec'; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = P.t + (H - P.t - P.b) * (1 - i / 4);
+    g.beginPath(); g.moveTo(P.l, y); g.lineTo(W - P.r, y); g.stroke();
+    g.textAlign = 'right'; g.fillText(fmtB(max * i / 4), P.l - 10, y + 7);
+  }
+  g.textAlign = 'center';
+  for (const m of [30, 20, 10, 0]) g.fillText(m ? m + ' 分鐘前' : '現在', P.l + (W - P.l - P.r) * (1 - m / 30), H - 10);
+  const X = (t) => P.l + (W - P.l - P.r) * (1 - (now - t) / span), Y = (v) => P.t + (H - P.t - P.b) * (1 - v / max);
+  for (const [k, col] of [[1, '#2457d6'], [2, '#e07b28']]) {
+    g.strokeStyle = col; g.lineWidth = 3; g.beginPath();
+    h.filter((x) => now - x[0] <= span).forEach((x, i) => (i ? g.lineTo(X(x[0]), Y(x[k])) : g.moveTo(X(x[0]), Y(x[k]))));
+    g.stroke();
+  }
+  if (!h.length) { g.fillStyle = '#687083'; g.fillText('等待資料…', W / 2, H / 2); }
+}
+const ST = { queued: ['等待中', ''], sent: ['已送達', ''], ok: ['成功', 'ok'], fail: ['失敗', 'fail'] };
+function renderLog() {
+  const d = curData;
+  const logs = (d.live.log || []).map((l) => `<tr><td>${fmtT(l.at)}</td><td>${esc(l.name)}${l.args && l.args.text ? '：' + esc(l.args.text) : ''}${l.args && l.args.name ? '：' + esc(l.args.name) : ''}</td><td><span class="tag ${ST[l.status][1]}">${ST[l.status][0]}</span> ${esc(l.msg)}</td></tr>`).join('');
+  const alerts = d.alerts.map((a) => `<tr class="${a.acked ? 'acked' : ''}"><td>${fmtT(a.at)}</td><td>${esc(a.text)}</td><td>${esc((a.user || '').replace(/^.*\\/, ''))}</td></tr>`).join('');
+  $('#t-log').innerHTML = `<div class="panel"><h3>遠端指令</h3><table><tr><th>時間</th><th>指令</th><th>結果</th></tr>${logs || '<tr><td colspan="3" class="muted">伺服器啟動後還沒送過指令</td></tr>'}</table></div>
+    <div class="panel"><h3>警示</h3><table><tr><th>時間</th><th>內容</th><th>使用者</th></tr>${alerts || '<tr><td colspan="3" class="muted">沒有警示</td></tr>'}</table></div>`;
+}
+
+// ---------- 畫面牆 ----------
+function renderWall() {
+  const grid = $('#wallGrid');
+  const list = machines.filter((m) => m.online).sort((a, b) => (a.label || a.name).localeCompare(b.label || b.name, 'zh-Hant', { numeric: true }));
+  if (!list.length) { grid.innerHTML = '<div class="empty">目前沒有在線的電腦</div>'; return; }
+  const ids = list.map((m) => m.id).join(',');
+  if (grid.dataset.ids !== ids) {
+    grid.dataset.ids = ids;
+    grid.innerHTML = list.map((m) => `<div class="wtile" data-id="${m.id}">
+      <div class="ph" data-ph>尚未截圖</div>
+      <div class="cap"><span class="nm">${esc(m.label || m.name)}</span><span class="muted" data-cap></span></div>
+      <div class="wfg" data-fg></div></div>`).join('');
+  }
+  for (const m of list) {
+    const tile = grid.querySelector(`.wtile[data-id="${m.id}"]`); if (!tile) continue;
+    const fgEl = tile.querySelector('[data-fg]'); if (fgEl) fgEl.textContent = m.fg || '—';
+    const cap = tile.querySelector('[data-cap]');
+    if (m.shotAt) {
+      let img = tile.querySelector('img');
+      const src = '/api/shot?id=' + encodeURIComponent(m.id) + '&t=' + m.shotAt;
+      if (!img) { const ph = tile.querySelector('[data-ph]'); img = document.createElement('img'); img.className = 'thumb'; img.alt = '畫面'; if (ph) ph.replaceWith(img); }
+      if (img.dataset.at !== String(m.shotAt)) { img.dataset.at = m.shotAt; img.src = src; }
+      cap.textContent = ago(m.shotAt);
+    } else { cap.textContent = ''; }
+  }
+}
+$('#wallGrid').onclick = (e) => {
+  const t = e.target.closest('.wtile'); if (!t) return;
+  const m = machines.find((x) => x.id === t.dataset.id); if (!m) return;
+  if (m.shotAt) bigShot('/api/shot?id=' + encodeURIComponent(m.id) + '&t=' + m.shotAt, (m.label || m.name) + '　' + fmtT(m.shotAt));
+  else openDrawer(m.id);
+};
+$('#wallShot').onclick = async () => {
+  const ids = machines.filter((m) => m.online).map((m) => m.id);
+  if (!ids.length) { $('#wallMsg').textContent = '沒有在線的電腦'; return; }
+  $('#wallMsg').textContent = `已要求 ${ids.length} 台截圖，陸續更新中…`;
+  await shoot(ids);
+  let n = 0;
+  const h = setInterval(async () => { if (view !== 'wall' || ++n > 10) { clearInterval(h); $('#wallMsg').textContent = ''; return; } await refresh(); renderWall(); }, 1500);
+};
+$('#wallAuto').onchange = () => { clearInterval(wallAutoTimer); if ($('#wallAuto').checked) wallAutoTimer = setInterval(() => { if (view === 'wall') $('#wallShot').click(); }, 30000); };
+let wallAutoTimer = null;
+
+// ---------- 警示 ----------
+async function loadAlerts() {
+  const { alerts } = await api('/api/alerts');
+  $('#alertList').innerHTML = alerts.length ? `<table><tr><th>時間</th><th>電腦</th><th>內容</th><th>使用者</th><th></th></tr>${alerts.map((a) => `<tr class="${a.acked ? 'acked' : ''}">
+    <td>${fmtT(a.at)}</td><td><a href="#" data-open="${esc(a.machineId)}">${esc(a.machine)}</a></td>
+    <td>${a.kind === 'blacklist' ? `<span class="tag ${a.killed ? 'kill' : 'warn'}">${a.killed ? '已結束' : '警示'}</span> ` : ''}${a.kind === 'help' ? '<span class="tag help">求助</span> ' : ''}${a.kind === 'tray' ? '<span class="tag warn">托盤</span> ' : ''}${a.kind === 'usb' ? '<span class="tag warn">USB</span> ' : ''}${esc(a.text)}</td>
+    <td>${esc((a.user || '').replace(/^.*\\/, ''))}</td><td>${a.acked ? '' : `<button data-ack="${a.aid}">已讀</button>`}</td></tr>`).join('')}</table>` : '<div class="empty">目前沒有警示</div>';
+}
+$('#alertList').onclick = async (e) => {
+  const a = e.target.closest('[data-ack]'); if (a) { await api('/api/alerts', { ids: [a.dataset.ack] }); refresh(); }
+  const o = e.target.closest('[data-open]'); if (o) { e.preventDefault(); openDrawer(o.dataset.open); }
+};
+$('#ackAll').onclick = async () => { await api('/api/alerts', { all: true }); refresh(); };
+
+// ---------- 黑名單 ----------
+function blRow(i = { pattern: '', action: 'kill', note: '' }) {
+  const d = document.createElement('div'); d.className = 'bl-row';
+  d.innerHTML = `<input type="text" name="pattern" placeholder="程式名稱，例：roblox*" value="${esc(i.pattern)}">
+    <select name="action"><option value="kill" ${i.action === 'kill' ? 'selected' : ''}>自動結束</option><option value="warn" ${i.action === 'warn' ? 'selected' : ''}>警示</option></select>
+    <input type="text" name="note" placeholder="備註" value="${esc(i.note)}"><button class="danger" type="button">刪除</button>`;
+  d.querySelector('button').onclick = () => d.remove();
+  return d;
+}
+async function loadBl() {
+  const bl = await api('/api/blacklist');
+  const box = $('#blRows'); box.innerHTML = '';
+  (bl.items.length ? bl.items : [undefined]).forEach((i) => box.appendChild(blRow(i)));
+}
+$('#blAdd').onclick = () => $('#blRows').appendChild(blRow());
+$('#blSave').onclick = async () => {
+  const items = $$('#blRows .bl-row').map((r) => ({ pattern: $('[name=pattern]', r).value, action: $('[name=action]', r).value, note: $('[name=note]', r).value })).filter((i) => i.pattern.trim());
+  await api('/api/blacklist', { items }); toast('已儲存，電腦會在幾秒內套用'); loadBl();
+};
+
+// ---------- 自動化：排程 + 視窗規則 ----------
+const DAYS = ['日', '一', '二', '三', '四', '五', '六'];
+function targetOptionsHtml(sel) {
+  const groups = [...new Set(machines.map((m) => m.group).filter(Boolean))].sort();
+  let h = `<option value="online"${sel && sel.kind !== 'group' ? ' selected' : ''}>全部在線</option>`;
+  for (const g of groups) h += `<option value="g:${esc(g)}"${sel && sel.kind === 'group' && sel.group === g ? ' selected' : ''}>群組：${esc(g)}</option>`;
+  return h;
+}
+function schRow(s = { name: '', enabled: true, days: [1, 2, 3, 4, 5], time: '17:15', action: 'lock', args: {}, target: { kind: 'online' } }) {
+  const d = document.createElement('div'); d.className = 'panel'; d.style.cssText = 'padding:10px 12px;margin-bottom:8px;background:var(--bg)';
+  d.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <label><input type="checkbox" class="sEn" ${s.enabled !== false ? 'checked' : ''}> 啟用</label>
+    <input type="text" class="sName" placeholder="名稱，例：放學鎖機" value="${esc(s.name)}" style="width:150px">
+    <input type="time" class="sTime" value="${esc(s.time)}">
+    <select class="sAct">${['lock:鎖定', 'shutdown:關機', 'restart:重新開機', 'message:傳訊息', 'screenshot:截圖'].map((o) => { const [v, t] = o.split(':'); return `<option value="${v}" ${s.action === v ? 'selected' : ''}>${t}</option>`; }).join('')}</select>
+    <select class="sTarget">${targetOptionsHtml(s.target)}</select>
+    <button class="sDel danger">刪除</button>
+  </div>
+  <div style="margin-top:6px">${DAYS.map((n, i) => `<label style="margin-right:8px"><input type="checkbox" class="sDay" value="${i}" ${(s.days || []).includes(i) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+  <div class="sMsgWrap" style="margin-top:6px"><input type="text" class="sMsg" placeholder="訊息內容" value="${esc((s.args && s.args.text) || '')}" style="width:100%"></div>
+  ${s.lastRun ? `<div class="muted" style="margin-top:4px;font-size:12px">上次執行：${esc(s.lastRun)}</div>` : ''}`;
+  const sync = () => { d.querySelector('.sMsgWrap').style.display = d.querySelector('.sAct').value === 'message' ? '' : 'none'; };
+  d.querySelector('.sAct').onchange = sync; sync();
+  d.querySelector('.sDel').onclick = () => d.remove();
+  return d;
+}
+function ruleRow(r = { name: '', enabled: true, pattern: '', action: 'warn', msg: '' }) {
+  const d = document.createElement('div'); d.className = 'bl-row';
+  d.innerHTML = `<label><input type="checkbox" class="rEn" ${r.enabled !== false ? 'checked' : ''}></label>
+    <input type="text" class="rName" placeholder="名稱" value="${esc(r.name)}" style="width:110px">
+    <input type="text" class="rPat" placeholder="視窗標題關鍵字，例：*roblox*" value="${esc(r.pattern)}" style="width:190px">
+    <select class="rAct">${['warn:只警示', 'message:傳訊息', 'lock:鎖定'].map((o) => { const [v, t] = o.split(':'); return `<option value="${v}" ${r.action === v ? 'selected' : ''}>${t}</option>`; }).join('')}</select>
+    <input type="text" class="rMsg" placeholder="訊息（選傳訊息時）" value="${esc(r.msg)}" style="flex:1">
+    <button class="rDel danger">刪除</button>`;
+  d.querySelector('.rDel').onclick = () => d.remove();
+  return d;
+}
+async function loadAuto() {
+  const [sc, ru] = await Promise.all([api('/api/schedules'), api('/api/rules')]);
+  const sb = $('#schRows'); sb.innerHTML = '';
+  (sc.schedules.length ? sc.schedules : [undefined]).forEach((s) => sb.appendChild(schRow(s)));
+  const rb = $('#ruleRows'); rb.innerHTML = '';
+  (ru.rules.length ? ru.rules : [undefined]).forEach((r) => rb.appendChild(ruleRow(r)));
+}
+$('#schAdd').onclick = () => $('#schRows').appendChild(schRow());
+$('#ruleAdd').onclick = () => $('#ruleRows').appendChild(ruleRow());
+$('#schSave').onclick = async () => {
+  const schedules = $$('#schRows .panel').map((d) => {
+    const tv = $('.sTarget', d).value;
+    return {
+      name: $('.sName', d).value, enabled: $('.sEn', d).checked, time: $('.sTime', d).value,
+      days: $$('.sDay', d).filter((c) => c.checked).map((c) => +c.value),
+      action: $('.sAct', d).value, args: { text: $('.sMsg', d).value },
+      target: tv.startsWith('g:') ? { kind: 'group', group: tv.slice(2) } : { kind: 'online' },
+    };
+  }).filter((s) => s.name.trim());
+  await api('/api/schedules', { schedules }); toast('排程已儲存'); loadAuto();
+};
+$('#ruleSave').onclick = async () => {
+  const rules = $$('#ruleRows .bl-row').map((d) => ({
+    name: $('.rName', d).value, enabled: $('.rEn', d).checked, pattern: $('.rPat', d).value,
+    action: $('.rAct', d).value, msg: $('.rMsg', d).value,
+  })).filter((r) => r.pattern.trim());
+  await api('/api/rules', { rules }); toast('規則已儲存'); loadAuto();
+};
+
+// ---------- 派送 ----------
+function deployTargets() {
+  const groups = [...new Set(machines.map((m) => m.group).filter(Boolean))].sort();
+  const sel = machines.filter((m) => selected.has(m.id));
+  const opts = [{ v: 'online', t: `全部在線電腦（${machines.filter((m) => m.online).length}）` }];
+  if (sel.length) opts.push({ v: 'selected', t: `目前勾選的電腦（${sel.length}）` });
+  for (const g of groups) opts.push({ v: 'g:' + g, t: `群組：${g}（${machines.filter((m) => m.group === g && m.online).length} 在線）` });
+  return opts;
+}
+function deployIds() {
+  const v = $('#depTarget').value;
+  if (v === 'selected') return machines.filter((m) => selected.has(m.id)).map((m) => m.id);
+  if (v && v.startsWith('g:')) return machines.filter((m) => m.group === v.slice(2) && m.online).map((m) => m.id);
+  return machines.filter((m) => m.online).map((m) => m.id);
+}
+function loadDeploy() {
+  const cur = $('#depTarget').value;
+  const opts = deployTargets();
+  $('#depTarget').innerHTML = opts.map((o) => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('');
+  if (opts.some((o) => o.v === cur)) $('#depTarget').value = cur;
+  loadPkgs();
+}
+async function loadPkgs() {
+  const { packages } = await api('/api/packages');
+  $('#depPkgs').innerHTML = packages.length ? `<table><tr><th>名稱</th><th>檔案</th><th class="num">大小</th><th>參數</th><th></th></tr>${packages.map((p) => `<tr>
+    <td>${esc(p.name)}</td><td class="muted">${esc(p.fname)}</td><td class="num">${(p.size / 1048576).toFixed(1)} MB</td><td class="muted">${esc(p.iargs || (p.type === 'msi' ? '/qn /norestart' : ''))}</td>
+    <td><button class="pri" data-dep="${p.pkgId}" data-n="${esc(p.name)}">派送</button> <button class="danger" data-delpkg="${p.pkgId}">刪除</button></td></tr>`).join('')}</table>` : '<p class="muted">還沒有上傳任何安裝檔</p>';
+}
+$('#depUpload').onclick = async () => {
+  const f = $('#depFile').files[0];
+  const name = $('#depName').value.trim() || (f ? f.name.replace(/\.[^.]+$/, '') : '');
+  if (!f) { $('#depUpMsg').textContent = '請先選檔案'; return; }
+  $('#depUpMsg').textContent = '上傳中…';
+  try {
+    const q = new URLSearchParams({ name, fname: f.name, iargs: $('#depArgs').value });
+    const r = await fetch('/api/package?' + q, { method: 'POST', body: f });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || '失敗');
+    $('#depUpMsg').textContent = '已上傳'; $('#depFile').value = ''; $('#depName').value = ''; $('#depArgs').value = '';
+    loadPkgs();
+  } catch (e) { $('#depUpMsg').textContent = '失敗：' + e.message; }
+};
+$('#depPkgs').onclick = async (e) => {
+  const d = e.target.closest('[data-dep]');
+  if (d) {
+    const ids = deployIds();
+    if (!ids.length) { toast('沒有符合的電腦'); return; }
+    if (!confirm(`確定要把「${d.dataset.n}」派送到 ${ids.length} 台電腦，並以系統管理員身分安裝？\n\n結果會記在各電腦的「紀錄」分頁。`)) return;
+    try { const r = await api('/api/command', { ids, type: 'deploy', args: { pkgId: d.dataset.dep } }); toast(`已派送給 ${r.sent} 台` + (r.offline ? `（${r.offline} 台離線，5 分鐘內連上才會執行）` : '')); }
+    catch (err) { toast('失敗：' + err.message); }
+  }
+  const del = e.target.closest('[data-delpkg]');
+  if (del) { if (!confirm('刪除這個安裝檔？')) return; await api('/api/package/delete', { pkgId: del.dataset.delpkg }); loadPkgs(); }
+};
+$('#depRun').onclick = async () => {
+  const cmd = $('#depCmd').value.trim();
+  if (!cmd) { $('#depRunMsg').textContent = '指令是空的'; return; }
+  const ids = deployIds();
+  if (!ids.length) { $('#depRunMsg').textContent = '沒有符合的電腦'; return; }
+  if (!confirm(`確定要在 ${ids.length} 台電腦以系統管理員身分執行這段指令？`)) return;
+  try { const r = await api('/api/command', { ids, type: 'deploy', args: { cmd } }); $('#depRunMsg').textContent = `已送出給 ${r.sent} 台`; toast('已送出，結果看各電腦的「紀錄」'); }
+  catch (err) { $('#depRunMsg').textContent = '失敗：' + err.message; }
+};
+
+// ---------- 統計紀錄 ----------
+const EV_NAMES = { login: '登入', 'login-fail': '登入失敗', cmd: '下指令', deploy: '派送', schedule: '排程', remote: '遠端控制', blacklist: '黑名單', rule: '視窗規則', usb: 'USB', help: '求助', tray: '托盤', 'new': '新電腦' };
+function barList(items, unit) {
+  if (!items || !items.length) return '<p class="muted">沒有資料</p>';
+  const max = Math.max(...items.map((i) => i.v));
+  return items.map((i) => `<div style="margin:5px 0"><div style="display:flex;justify-content:space-between;font-size:13px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:75%">${esc(i.k)}</span><span class="muted">${i.v}${unit || ''}</span></div><i style="display:block;height:5px;background:#eceff4;border-radius:3px;margin-top:2px"><b style="display:block;height:100%;background:var(--brand);border-radius:3px;width:${Math.round(i.v / max * 100)}%"></b></i></div>`).join('');
+}
+async function loadStats() {
+  const days = $('#stDays').value;
+  const s = await api('/api/stats?days=' + days);
+  const cards = [['下指令', s.summary.cmd], ['派送', s.summary.deploy], ['黑名單觸發', s.summary.blacklist], ['視窗規則', s.summary.rule], ['USB 插入', s.summary.usb], ['求助', s.summary.help], ['遠端控制', s.summary.remote], ['排程執行', s.summary.schedule], ['登入次數', s.summary.login]];
+  $('#stCards').innerHTML = cards.map(([t, v]) => `<div style="background:var(--bg-neutral,#f0f2f5);border-radius:8px;padding:10px 12px"><div class="muted" style="font-size:12.5px">${t}</div><div style="font-size:22px;font-weight:500">${v}</div></div>`).join('');
+  $('#stRules').innerHTML = barList(s.topRules);
+  $('#stProgs').innerHTML = barList(s.topProgs);
+  $('#stUse').innerHTML = barList(s.useTop, ' 小時');
+  $('#stUsb').innerHTML = barList(s.topUsb);
+  loadEvents();
+}
+async function loadEvents() {
+  const kind = $('#evKind').value;
+  const { events } = await api('/api/events' + (kind ? '?kind=' + kind : ''));
+  // 填類型選單（只填一次）
+  if ($('#evKind').options.length <= 1) {
+    const kinds = [...new Set(events.map((e) => e.kind))];
+    for (const k of kinds) { const o = document.createElement('option'); o.value = k; o.textContent = EV_NAMES[k] || k; $('#evKind').appendChild(o); }
+  }
+  $('#evCount').textContent = `顯示 ${events.length} 筆`;
+  $('#evList').innerHTML = events.length ? `<table><tr><th>時間</th><th>類型</th><th>電腦</th><th>內容</th></tr>${events.map((e) => `<tr><td style="white-space:nowrap">${fmtT(e.at)}</td><td><span class="tag">${esc(EV_NAMES[e.kind] || e.kind)}</span></td><td>${esc(e.mname || e.machine || '')}</td><td>${esc(e.text)}</td></tr>`).join('')}</table>` : '<p class="muted">沒有紀錄</p>';
+}
+$('#stDays').onchange = loadStats;
+$('#evKind').onchange = loadEvents;
+
+// ---------- 安裝說明 ----------
+async function loadSetup() {
+  const s = await api('/api/setup');
+  const url = s.urls[0] || `http://伺服器IP:${s.port}`;
+  $('#setupBox').innerHTML = `
+  <div class="panel"><h3>1. 準備安裝隨身碟（只要做一次）</h3>
+    <p>把伺服器上的 <code>agent</code> 資料夾複製到隨身碟或網路芳鄰，再下載下面這個設定檔，放進同一個 <code>agent</code> 資料夾裡。</p>
+    <p>伺服器網址：<select id="suUrl">${(s.urls.length ? s.urls : [url]).map((u) => `<option>${esc(u)}</option>`).join('')}</select>
+      <button class="pri" id="suDl">下載 設定.txt</button></p>
+    ${s.urls.length > 1 ? `<p class="muted">這台伺服器有多個 IP，請選學生電腦連得到的那一個（通常是學校內網那段）。</p>` : ''}
+    <p class="muted">設定.txt 裡有網址和金鑰。如果沒放設定檔，第一次雙擊安裝時會要你輸入，輸入完也會自動存成設定.txt。</p>
+  </div>
+  <div class="panel"><h3>2. 到每台學生電腦安裝</h3>
+    <p>打開 <code>agent</code> 資料夾，<b>雙擊「安裝.bat」</b>，跳出「是否允許這個 App 變更你的裝置」時按<b>是</b>，看到綠色的「安裝完成」就好了。幾秒後這台電腦會出現在看板上。</p>
+    <p class="muted">有還原卡或還原軟體的電腦，要先解除還原再安裝，裝完重開機確認看板上有出現，再開回還原。</p>
+  </div>
+  <div class="panel"><h3>移除</h3><p>雙擊 <code>agent</code> 資料夾裡的「移除.bat」。</p></div>
+  <div class="panel"><h3>進階：用指令安裝或大量安裝</h3>
+    <p>以系統管理員身分執行（有網域的話，可以放進群組原則的「電腦啟動指令碼」）：</p>
+    <pre>powershell -ExecutionPolicy Bypass -File .\\install.ps1 -Server ${esc(url)} -Key ${esc(s.agentKey)}</pre>
+    <p class="muted">金鑰在伺服器的 <code>data\\config.json</code>。金鑰外流的話，別人可以假冒學生電腦回報，但不能對電腦下指令。</p>
+  </div>
+  <div class="panel"><h3>變更管理密碼</h3>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <input type="password" id="pwOld" placeholder="目前的密碼" style="width:150px">
+      <input type="password" id="pwNew" placeholder="新密碼（至少 6 字）" style="width:170px">
+      <button class="pri" id="pwSave">變更</button><span class="muted" id="pwMsg"></span>
+    </div>
+    <p class="muted">密碼以雜湊方式儲存，<code>config.json</code> 裡看不到明碼。變更後其他裝置要重新登入。</p>
+  </div>
+  <div class="panel"><h3>電腦端自動更新</h3>
+    <p class="muted" style="margin-top:0">以後要改電腦端程式,不用再一台一台重裝。把新版的 <code>agent.ps1</code>、<code>tray.ps1</code> 放進伺服器的 <code>agent-dist</code> 資料夾,再把 <code>agent-dist\\version.txt</code> 改成新版號(例如 1.3)。所有電腦下次回報時會自動下載新版並重啟,通常幾分鐘內全部更新完。每台電腦的目前版本,看它詳細資料的「程式版本」。</p>
+  </div>
+  <div class="panel"><h3>啟用遠端控制（VNC）</h3>
+    <p>詳細資料裡的「遠端控制」按鈕,是透過開源的 UltraVNC 接管電腦。要先在學生電腦裝好 UltraVNC 伺服器(只裝一次):</p>
+    <p>最省事的做法:用壓縮檔裡 <code>extras\\setup-ultravnc.ps1</code> 自動安裝+強化,透過「派送」送到全校。</p>
+    <ol style="margin:0 0 8px;padding-left:20px;line-height:1.9">
+      <li>在一台電腦裝一次 UltraVNC(uvnc.com,x64),用它的介面設好 VNC 密碼、勾「Disable TrayIcon」,把它的 <code>ultravnc.ini</code> 內容貼進 <code>setup-ultravnc.ps1</code>;安裝檔網址也填進去。</li>
+      <li>把 <code>setup-ultravnc.ps1</code> 上傳到「派送」,送到要啟用的電腦。它會安靜安裝成服務、不顯示工作列圖示、設定學生停不掉、開防火牆、被停會自動重啟。</li>
+      <li>裝成服務後,連 UAC、鎖定/登入畫面都控制得到。</li>
+    </ol>
+    <p class="muted">裝好後,在看板點某台電腦 →「遠端控制」,會開新視窗連過去,第一次會問你剛剛設的 VNC 密碼。VNC 預設埠 5900,要改的話在 <code>data\\config.json</code> 加 <code>"vncPort": 埠號</code>。遠端控制的連線經過伺服器轉送,只有登入看板的人能用。</p>
+  </div>
+  <div class="panel"><h3>連線加密（HTTPS）</h3>
+    <p>目前：${s.scheme === 'https' ? '<span class="tag ok">已啟用 HTTPS</span>' : '<span class="tag warn">HTTP（未加密）</span>'}</p>
+    <p class="muted">校內網路用 HTTP 通常可接受。要加密的話，在伺服器用系統管理員身分執行 <code>setup-server.ps1</code> 時加上 <code>-Https</code>，它會自動產生自簽憑證並改走 HTTPS。詳見 README。</p>
+  </div>`;
+  $('#suDl').onclick = () => { location.href = '/api/setup/config?server=' + encodeURIComponent($('#suUrl').value); };
+  $('#pwSave').onclick = async () => {
+    if (!$('#pwOld').value || !$('#pwNew').value) { $('#pwMsg').textContent = '請填兩欄'; return; }
+    try { await api('/api/password', { old: $('#pwOld').value, new: $('#pwNew').value }); $('#pwMsg').textContent = '已變更'; $('#pwOld').value = ''; $('#pwNew').value = ''; }
+    catch (e) { $('#pwMsg').textContent = '失敗：' + e.message; }
+  };
+}
+
+// ---------- 定時更新 ----------
+setInterval(() => { if (!$('#login').hidden) return; refresh(); if (cur) loadDrawer(); }, 2000);
+refresh();
+</script>
+</body>
+</html>

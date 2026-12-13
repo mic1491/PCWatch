@@ -1,0 +1,656 @@
+﻿# PCWatch 電腦端程式
+# 由排程工作以 SYSTEM 身分在開機時執行，持續回報資料並接收遠端指令。
+$ErrorActionPreference = 'Continue'
+$AgentVer = '1.2'   # 版本號：伺服器端比對，不同就自動更新
+$Base = Split-Path -Parent $MyInvocation.MyCommand.Path
+$cfg = Get-Content (Join-Path $Base 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$Server = $cfg.server.TrimEnd('/')
+$Key = $cfg.key
+$Pin = [string]$cfg.pin   # 伺服器憑證的 SHA256（走 HTTPS 自簽憑證時用來驗證）
+$LogFile = Join-Path $Base 'agent.log'
+[Net.ServicePointManager]::Expect100Continue = $false
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+# HTTPS：伺服器用自簽憑證，所以自訂驗證——有設 pin 就比對憑證指紋，否則接受（校內網路加密用）
+if ($Server -like 'https:*') {
+    $script:Pin = $Pin
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = {
+        param($sender, $cert, $chain, $errors)
+        if (-not $script:Pin) { return $true }
+        try {
+            $sha = [Security.Cryptography.SHA256]::Create().ComputeHash($cert.GetRawCertData())
+            $hex = ([BitConverter]::ToString($sha) -replace '-', '').ToLower()
+            return ($hex -eq $script:Pin.ToLower())
+        } catch { return $false }
+    }
+}
+
+function Write-Log($text) {
+    try {
+        if ((Test-Path $LogFile) -and (Get-Item $LogFile).Length -gt 1MB) { Remove-Item $LogFile -Force }
+        Add-Content -Path $LogFile -Value ("{0:yyyy-MM-dd HH:mm:ss} {1}" -f (Get-Date), $text) -Encoding UTF8
+    } catch {}
+}
+
+# ---------- 電腦識別碼：BIOS UUID + 第一張實體網卡 MAC，重灌或還原後不會變 ----------
+function Get-MachineId {
+    $uuid = ''
+    try { $uuid = (Get-CimInstance Win32_ComputerSystemProduct).UUID } catch {}
+    $mac = ''
+    try { $mac = (Get-NetAdapter -Physical -ErrorAction Stop | Sort-Object MacAddress | Select-Object -First 1).MacAddress } catch {}
+    $raw = "$uuid|$mac|"
+    if (-not $uuid -and -not $mac) { $raw = $env:COMPUTERNAME }
+    $sha = [Security.Cryptography.SHA1]::Create()
+    $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($raw))
+    return ([BitConverter]::ToString($hash) -replace '-', '').Substring(0, 20).ToLower()
+}
+
+# ---------- 硬體與系統盤點 ----------
+function Get-Inventory {
+    $cs = Get-CimInstance Win32_ComputerSystem
+    $os = Get-CimInstance Win32_OperatingSystem
+    $bios = Get-CimInstance Win32_BIOS
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+    $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $ver = $cv.DisplayVersion
+    if (-not $ver) { $ver = $cv.ReleaseId }
+
+    $disks = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object {
+        @{ d = $_.DeviceID; size = [math]::Round($_.Size / 1GB, 1); free = [math]::Round($_.FreeSpace / 1GB, 1) }
+    })
+    $nics = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | ForEach-Object {
+        $ips = @(Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress })
+        @{ name = $_.Name; desc = $_.InterfaceDescription; mac = $_.MacAddress; status = [string]$_.Status; speed = [string]$_.LinkSpeed; ip = ($ips -join ', ') }
+    })
+    $gpu = @(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name })
+
+    # 硬碟健康（SMART）
+    try {
+        $health = @(Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {
+            @{ name = [string]$_.FriendlyName; size = [math]::Round($_.Size / 1GB); health = [string]$_.HealthStatus; type = [string]$_.MediaType }
+        })
+    } catch { $health = @() }
+
+    # 已安裝軟體（從登錄檔的解除安裝清單，比 Win32_Product 快很多）
+    try {
+        $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        $software = @(Get-ItemProperty $keys -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -and -not $_.SystemComponent -and -not $_.ParentKeyName } |
+            ForEach-Object { @{ n = [string]$_.DisplayName; v = [string]$_.DisplayVersion; pub = [string]$_.Publisher } } |
+            Sort-Object { $_.n } -Unique)
+    } catch { $software = @() }
+
+    # 螢幕（型號、序號、解析度）
+    try {
+        $monitors = @(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID -ErrorAction Stop | ForEach-Object {
+            $dec = { param($a) if ($a) { (-join ($a | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ })).Trim() } else { '' } }
+            @{ maker = (& $dec $_.ManufacturerName); model = (& $dec $_.UserFriendlyName); serial = (& $dec $_.SerialNumberID) }
+        })
+        $res = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.CurrentHorizontalResolution } |
+            ForEach-Object { "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" })
+        for ($i = 0; $i -lt $monitors.Count; $i++) { if ($i -lt $res.Count) { $monitors[$i].res = $res[$i] } }
+    } catch { $monitors = @() }
+
+    # 印表機
+    try {
+        $printers = @(Get-CimInstance Win32_Printer -ErrorAction Stop | ForEach-Object {
+            @{ name = [string]$_.Name; default = [bool]$_.Default; network = [bool]$_.Network }
+        })
+    } catch { $printers = @() }
+
+    # 防毒（SecurityCenter2：桌面版才有）
+    try {
+        $av = @(Get-CimInstance -Namespace root\SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop | ForEach-Object {
+            $st = $_.productState
+            @{ name = [string]$_.displayName; enabled = (($st -band 0x1000) -ne 0); updated = (($st -band 0x10) -eq 0) }
+        })
+    } catch { $av = @() }
+
+    # 安全狀態：防火牆、BitLocker、啟用、本機管理員、最近更新
+    $sec = @{}
+    try { $sec.firewall = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { $_.Enabled } | ForEach-Object { [string]$_.Name }) } catch { $sec.firewall = $null }
+    try { $sec.bitlocker = [string]((Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop).ProtectionStatus) } catch { $sec.bitlocker = '' }
+    try {
+        $lic = Get-CimInstance SoftwareLicensingProduct -Filter "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL" -ErrorAction Stop | Select-Object -First 1
+        $sec.activated = ($lic -and $lic.LicenseStatus -eq 1)
+    } catch { $sec.activated = $null }
+    try { $sec.admins = @((Get-LocalGroupMember -Group 'Administrators' -ErrorAction Stop | ForEach-Object { [string]$_.Name })) } catch { $sec.admins = @() }
+    try { $sec.lastUpdate = [string]((Get-HotFix -ErrorAction Stop | Sort-Object InstalledOn -Descending | Select-Object -First 1).InstalledOn.ToString('yyyy-MM-dd')) } catch { $sec.lastUpdate = '' }
+
+    return @{
+        name    = $env:COMPUTERNAME
+        domain  = [string]$cs.Domain
+        maker   = [string]$cs.Manufacturer
+        model   = [string]$cs.Model
+        serial  = [string]$bios.SerialNumber
+        os      = [string]$os.Caption
+        ver     = [string]$ver
+        build   = "$($cv.CurrentBuild).$($cv.UBR)"
+        arch    = [string]$os.OSArchitecture
+        installed = $os.InstallDate.ToString('yyyy-MM-dd')
+        cpu     = ([string]$cpu.Name).Trim()
+        cores   = [int]$cpu.NumberOfCores
+        threads = [int]$cpu.NumberOfLogicalProcessors
+        ramGB   = [math]::Round($cs.TotalPhysicalMemory / 1GB, 1)
+        gpu     = $gpu
+        disks   = $disks
+        health  = $health
+        nics    = $nics
+        monitors = $monitors
+        printers = $printers
+        software = $software
+        av      = $av
+        sec     = $sec
+        boot    = $os.LastBootUpTime.ToString('yyyy-MM-dd HH:mm:ss')
+        agent   = '1.1'
+    }
+}
+
+# ---------- 即時狀態：CPU、記憶體、登入者 ----------
+function Get-Stat {
+    $os = Get-CimInstance Win32_OperatingSystem
+    $load = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
+    $user = ''
+    try { $user = [string](Get-CimInstance Win32_ComputerSystem).UserName } catch {}
+    return @{
+        cpu      = [int]$load
+        memTotal = [math]::Round($os.TotalVisibleMemorySize / 1024)
+        memUsed  = [math]::Round(($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) / 1024)
+        user     = $user
+        uptimeH  = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 1)
+    }
+}
+
+# ---------- 網路流量：所有已連線的實體網卡加總 ----------
+$script:nicNames = @()
+$script:nicNamesAt = [datetime]::MinValue
+function Get-NetTotals {
+    if (((Get-Date) - $script:nicNamesAt).TotalSeconds -gt 60) {
+        $script:nicNames = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' } | ForEach-Object { $_.Name })
+        $script:nicNamesAt = Get-Date
+    }
+    $rx = [double]0; $tx = [double]0
+    foreach ($s in @(Get-NetAdapterStatistics -ErrorAction SilentlyContinue)) {
+        if ($script:nicNames -contains $s.Name) { $rx += $s.ReceivedBytes; $tx += $s.SentBytes }
+    }
+    return @{ rx = $rx; tx = $tx; t = Get-Date }
+}
+
+# ---------- 執行中的程式 ----------
+function Get-Procs {
+    $list = Get-Process -IncludeUserName -ErrorAction SilentlyContinue
+    return @($list | ForEach-Object {
+        @{ n = $_.ProcessName; p = $_.Id; s = $_.SessionId; m = [math]::Round($_.WorkingSet64 / 1MB, 1); u = [string]$_.UserName; c = [math]::Round([double]$_.CPU, 1) }
+    })
+}
+
+# ---------- 目前活動：托盤（使用者身分）寫在 inbox\activity.json，這裡讀出來 ----------
+function Get-Activity {
+    $f = Join-Path $TrayDir 'inbox\activity.json'
+    if (-not (Test-Path $f)) { return $null }
+    try {
+        if ((Get-Item $f).LastWriteTime -lt (Get-Date).AddSeconds(-30)) { return $null }
+        $a = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json
+        return @{ fg = [string]$a.fg; idle = [int]$a.idle; wins = @($a.wins) }
+    } catch { return $null }
+}
+
+# ---------- 目前對外網路連線（抓遊戲、下載用），只回外部位址 ----------
+function Get-NetConns {
+    try {
+        $procName = @{}
+        $conns = Get-NetTCPConnection -State Established -ErrorAction Stop | Where-Object {
+            $_.RemoteAddress -notmatch '^(127\.|::1|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.|fe80|::)' -and $_.RemoteAddress -ne '0.0.0.0'
+        }
+        $out = foreach ($c in $conns) {
+            if (-not $procName.ContainsKey($c.OwningProcess)) {
+                $procName[$c.OwningProcess] = try { (Get-Process -Id $c.OwningProcess -ErrorAction Stop).ProcessName } catch { '?' }
+            }
+            @{ proc = $procName[$c.OwningProcess]; pid = [int]$c.OwningProcess; remote = "$($c.RemoteAddress):$($c.RemotePort)" }
+        }
+        return @($out | Sort-Object { $_.proc } | Select-Object -First 100)
+    } catch { return @() }
+}
+
+# ---------- USB 隨身碟偵測 ----------
+$script:usbSeen = $null
+function Get-UsbChanges {
+    try {
+        $cur = @{}
+        foreach ($d in @(Get-CimInstance Win32_DiskDrive -Filter "InterfaceType='USB'" -ErrorAction Stop)) {
+            $cur[[string]$d.PNPDeviceID] = [string]$d.Model
+        }
+        $events = @()
+        if ($null -ne $script:usbSeen) {
+            foreach ($k in $cur.Keys) { if (-not $script:usbSeen.ContainsKey($k)) { $events += @{ model = $cur[$k] } } }
+        }
+        $script:usbSeen = $cur
+        return $events
+    } catch { return @() }
+}
+
+# ---------- 派送：下載安裝檔或執行指令，背景跑，完成後回報結果 ----------
+$DeployDir = Join-Path $Base 'deploy'
+$script:jobs = @{}   # cid -> @{ proc; out; err; cid; name; started; timeout }
+
+function Start-Deploy($c) {
+    $a = $c.args
+    $cid = $c.cid
+    $name = [string]$a.label
+    $log = Join-Path $DeployDir "$cid"
+    New-Item -ItemType Directory -Force -Path $DeployDir | Out-Null
+    $outF = "$log.out"; $errF = "$log.err"
+
+    try {
+        if ($a.cmd) {
+            # 內嵌 PowerShell 指令
+            $scriptF = "$log.ps1"
+            Set-Content -Path $scriptF -Value ([string]$a.cmd) -Encoding UTF8
+            $proc = Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$scriptF`"" `
+                -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
+        } else {
+            # 下載安裝檔並比對 SHA256
+            $file = Join-Path $DeployDir ([string]$a.fname)
+            Invoke-WebRequest -Uri "$Server/api/agent/package?pkg=$($a.pkgId)" -Headers @{ 'X-Agent-Key' = $Key } `
+                -OutFile $file -UseBasicParsing -TimeoutSec 600 -ErrorAction Stop
+            $got = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLower()
+            if ($got -ne ([string]$a.sha).ToLower()) { Remove-Item $file -Force -EA SilentlyContinue; throw '檔案驗證失敗（SHA256 不符），已丟棄' }
+
+            switch ([string]$a.ptype) {
+                'msi' {
+                    $iargs = if ($a.iargs) { [string]$a.iargs } else { '/qn /norestart' }
+                    $proc = Start-Process msiexec.exe -ArgumentList "/i `"$file`" $iargs" -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
+                }
+                'exe' {
+                    $proc = Start-Process $file -ArgumentList ([string]$a.iargs) -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
+                }
+                'ps1' {
+                    $proc = Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$file`"",([string]$a.iargs) -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
+                }
+                'bat' {
+                    $proc = Start-Process cmd.exe -ArgumentList '/c',"`"$file`"",([string]$a.iargs) -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
+                }
+                default { throw "不支援的類型 $($a.ptype)" }
+            }
+        }
+        $script:jobs[$cid] = @{ proc = $proc; out = $outF; err = $errF; cid = $cid; name = $name; started = Get-Date; timeout = 900 }
+        Write-Log "派送開始：$name (cid $cid, pid $($proc.Id))"
+    } catch {
+        return @{ cid = $cid; ok = $false; msg = "派送失敗：$($_.Exception.Message)" }
+    }
+    return $null   # 結果稍後回報
+}
+
+function Collect-Deploys {
+    $done = @()
+    foreach ($cid in @($script:jobs.Keys)) {
+        $j = $script:jobs[$cid]
+        $over = ((Get-Date) - $j.started).TotalSeconds -gt $j.timeout
+        if ($j.proc.HasExited -or $over) {
+            if ($over -and -not $j.proc.HasExited) { try { $j.proc.Kill() } catch {}; $done += @{ cid = $cid; ok = $false; msg = "派送逾時（超過 $([int]($j.timeout/60)) 分鐘）：$($j.name)" } }
+            else {
+                $code = $j.proc.ExitCode
+                $txt = ''
+                foreach ($f in @($j.out, $j.err)) { if (Test-Path $f) { $txt += (Get-Content $f -Raw -EA SilentlyContinue) } }
+                $txt = ($txt -replace '\s+', ' ').Trim()
+                if ($txt.Length -gt 500) { $txt = $txt.Substring(0, 500) + '…' }
+                $ok = ($code -eq 0 -or $code -eq 3010)   # 3010 = 需要重開機
+                $msg = "結束代碼 $code" + $(if ($code -eq 3010) { '（需要重新開機）' } else { '' }) + $(if ($txt) { "：$txt" } else { '' })
+                $done += @{ cid = $cid; ok = $ok; msg = $msg }
+            }
+            Remove-Item "$DeployDir\$cid.*" -Force -EA SilentlyContinue
+            $script:jobs.Remove($cid)
+        }
+    }
+    return $done
+}
+
+# ---------- 自動更新：伺服器有新版就下載新 agent.ps1 / tray.ps1，換掉後重啟 ----------
+$script:updatedTo = ''
+function Update-Self($ver) {
+    if (-not $ver -or $ver -eq $AgentVer -or $ver -eq $script:updatedTo) { return }
+    try {
+        $tmp = @{}
+        foreach ($name in @('agent.ps1', 'tray.ps1')) {
+            $dest = "$Base\$name.new"
+            Invoke-WebRequest -Uri "$Server/api/agent/file?name=$name" -Headers @{ 'X-Agent-Key' = $Key } `
+                -OutFile $dest -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+            $txt = Get-Content $dest -Raw -EA SilentlyContinue
+            if (-not $txt -or $txt.Length -lt 500 -or $txt -notmatch 'PCWatch') { throw "$name 下載內容不正確" }
+            $tmp[$name] = $dest
+        }
+        foreach ($name in @('agent.ps1', 'tray.ps1')) { Move-Item -Path $tmp[$name] -Destination "$Base\$name" -Force }
+        $script:updatedTo = $ver
+        Write-Log "已更新到版本 $ver，準備重新啟動"
+        # 用一個獨立程序重啟兩個排程工作（本程序隨即結束）
+        $restart = "Start-Sleep 2; Stop-ScheduledTask -TaskName 'PCWatch Agent' -EA SilentlyContinue; Start-ScheduledTask -TaskName 'PCWatch Agent' -EA SilentlyContinue; Stop-ScheduledTask -TaskName 'PCWatch Tray' -EA SilentlyContinue; Start-ScheduledTask -TaskName 'PCWatch Tray' -EA SilentlyContinue"
+        Start-Process powershell.exe -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-Command', $restart -WindowStyle Hidden
+        Start-Sleep -Seconds 1
+        exit 0
+    } catch {
+        Write-Log "自動更新失敗：$($_.Exception.Message)"
+        Get-ChildItem "$Base\*.new" -EA SilentlyContinue | Remove-Item -Force -EA SilentlyContinue
+    }
+}
+
+# ---------- 鎖定：SYSTEM 不能直接鎖使用者畫面，改用在使用者工作階段執行的排程工作 ----------
+function Register-LockTask {
+    try {
+        $users = (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-545').Translate([Security.Principal.NTAccount]).Value
+        $a = New-ScheduledTaskAction -Execute 'rundll32.exe' -Argument 'user32.dll,LockWorkStation'
+        $p = New-ScheduledTaskPrincipal -GroupId $users -RunLevel Limited
+        $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Parallel
+        Register-ScheduledTask -TaskName 'PCWatch Lock' -Action $a -Principal $p -Settings $s -Force | Out-Null
+    } catch { Write-Log "建立鎖定工作失敗：$($_.Exception.Message)" }
+}
+
+# ---------- 學生端托盤：透過 C:\ProgramData\PCWatchTray 交換資料 ----------
+# status.json  電腦端寫：連線狀態（托盤讀）
+# msgs\*.json  電腦端寫：要顯示給學生的訊息（托盤讀）
+# inbox\       托盤寫：alive-*.txt 心跳、help-*.json 求助（電腦端讀）
+$TrayDir = Join-Path $env:ProgramData 'PCWatchTray'
+$script:trayState = $null
+$script:trayWriteAt = [datetime]::MinValue
+$script:lastHelpAt = [datetime]::MinValue
+
+function Test-TrayAlive {
+    $inbox = Join-Path $TrayDir 'inbox'
+    if (-not (Test-Path $inbox)) { return $false }
+    $limit = (Get-Date).AddSeconds(-20)
+    return [bool](Get-ChildItem $inbox -Filter 'alive-*.txt' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $limit })
+}
+
+function Write-TrayStatus([bool]$connected) {
+    if (-not (Test-Path $TrayDir)) { return }
+    if ($connected -eq $script:trayState -and ((Get-Date) - $script:trayWriteAt).TotalSeconds -lt 15) { return }
+    try {
+        @{ connected = $connected; at = (Get-Date).ToString('s') } | ConvertTo-Json -Compress |
+            Set-Content -Path (Join-Path $TrayDir 'status.json') -Encoding UTF8
+        $script:trayState = $connected; $script:trayWriteAt = Get-Date
+        # 清掉 2 分鐘前的舊訊息
+        $old = (Get-Date).AddMinutes(-2)
+        Get-ChildItem (Join-Path $TrayDir 'msgs') -Filter '*.json' -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -lt $old } | Remove-Item -Force -ErrorAction SilentlyContinue
+    } catch {}
+}
+
+# 讀取學生送出的求助，同一台電腦 60 秒內只收一則
+function Get-HelpRequests {
+    $out = @()
+    $inbox = Join-Path $TrayDir 'inbox'
+    if (-not (Test-Path $inbox)) { return $out }
+    foreach ($f in @(Get-ChildItem $inbox -Filter 'help-*.json' -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        try {
+            $j = Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+            $text = ([string]$j.text).Trim()
+            if ($text.Length -gt 300) { $text = $text.Substring(0, 300) }
+            if ($text -and ((Get-Date) - $script:lastHelpAt).TotalSeconds -ge 60) {
+                $out += @{ user = [string]$j.user; text = $text }
+                $script:lastHelpAt = Get-Date
+            }
+        } catch {}
+        Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue
+    }
+    return $out
+}
+
+# ---------- 托盤看守：學生關掉托盤就重開，並回報 ----------
+$script:trayCheckAt = [datetime]::MinValue
+$script:trayUser = ''
+$script:trayUserSince = Get-Date
+$script:traySeenAlive = $false
+$script:trayRestartAt = [datetime]::MinValue
+$script:traySilentTries = 0
+
+function Restart-Tray {
+    try { Start-ScheduledTask -TaskName 'PCWatch Tray' -ErrorAction Stop } catch { Write-Log "重開托盤失敗：$($_.Exception.Message)" }
+    $script:trayRestartAt = Get-Date
+}
+
+# ---------- 截圖：請托盤截圖，再把圖片上傳伺服器 ----------
+function Get-Screenshot($cid) {
+    if (-not (Test-TrayAlive)) {
+        Restart-Tray
+        throw '托盤沒有在執行（可能在登入畫面，或剛被關掉），已嘗試重開，請幾秒後再截一次'
+    }
+    $reqDir = Join-Path $TrayDir 'shotreq'
+    $inbox = Join-Path $TrayDir 'inbox'
+    New-Item -ItemType Directory -Force -Path $reqDir | Out-Null
+    $req = Join-Path $reqDir "$cid.txt"
+    $jpg = Join-Path $inbox "shot-$cid.jpg"
+    $errf = Join-Path $inbox "shot-$cid.err"
+    Remove-Item $jpg, $errf -Force -ErrorAction SilentlyContinue
+    Set-Content -Path $req -Value (Get-Date).ToString('s') -Encoding UTF8
+
+    $deadline = (Get-Date).AddSeconds(12)
+    $bytes = $null
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 400
+        if (Test-Path $errf) { $m = Get-Content $errf -Raw -ErrorAction SilentlyContinue; Remove-Item $req, $errf -Force -ErrorAction SilentlyContinue; throw "托盤截圖失敗：$($m.Trim())" }
+        if (Test-Path $jpg) {
+            try { $bytes = [IO.File]::ReadAllBytes($jpg) } catch { continue }  # 可能還在寫入
+            if ($bytes.Length -gt 0) { break }
+        }
+    }
+    Remove-Item $req -Force -ErrorAction SilentlyContinue
+    if (-not $bytes) { throw '截圖逾時（托盤沒有回應）' }
+
+    try {
+        Invoke-RestMethod -Uri "$Server/api/agent/shot" -Method Post -UseBasicParsing -Body $bytes `
+            -ContentType 'image/jpeg' -Headers @{ 'X-Agent-Key' = $Key; 'X-Machine-Id' = $id } -TimeoutSec 30 | Out-Null
+    } finally { Remove-Item $jpg -Force -ErrorAction SilentlyContinue }
+    return [math]::Round($bytes.Length / 1024)
+}
+
+function Watch-Tray($events) {
+    if (-not (Test-Path $TrayDir)) { return }
+    $now = Get-Date
+    if (($now - $script:trayCheckAt).TotalSeconds -lt 10) { return }
+    $script:trayCheckAt = $now
+
+    $user = ''
+    try { $user = [string](Get-CimInstance Win32_ComputerSystem).UserName } catch {}
+    if ($user -ne $script:trayUser) {
+        # 換人登入或登出：重新開始追蹤
+        $script:trayUser = $user; $script:trayUserSince = $now
+        $script:traySeenAlive = $false; $script:traySilentTries = 0
+    }
+    if (-not $user) { return }
+
+    $short = ($user -split '\\')[-1] -replace '[^\w\-]', '_'
+    $f = Join-Path $TrayDir "inbox\alive-$short.txt"
+    $alive = $false
+    if (Test-Path $f) { $alive = (Get-Item $f).LastWriteTime -gt $now.AddSeconds(-20) }
+    if ($alive) { $script:traySeenAlive = $true; return }
+    if (($now - $script:trayRestartAt).TotalSeconds -lt 30) { return }
+
+    if ($script:traySeenAlive) {
+        # 原本有在跑，現在不見了：被關掉
+        [void]$events.Add(@{ kind = 'tray'; user = $user })
+        $script:traySeenAlive = $false
+        Restart-Tray
+    } elseif (($now - $script:trayUserSince).TotalSeconds -gt 60 -and $script:traySilentTries -lt 3) {
+        # 登入超過一分鐘還沒出現：安靜補開
+        $script:traySilentTries++
+        Restart-Tray
+    }
+}
+
+# 顯示訊息給學生：托盤有在跑就交給托盤（家用版也能用），不然用 msg.exe
+function Send-Msg($text) {
+    if (Test-TrayAlive) {
+        try {
+            $dir = Join-Path $TrayDir 'msgs'
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            @{ text = $text; at = (Get-Date).ToString('s') } | ConvertTo-Json -Compress |
+                Set-Content -Path (Join-Path $dir ('{0}.json' -f [DateTime]::UtcNow.Ticks)) -Encoding UTF8
+            return 'tray'
+        } catch {}
+    }
+    $msg = Join-Path $env:SystemRoot 'System32\msg.exe'
+    if (-not (Test-Path $msg)) { return $null }
+    & $msg '*' '/TIME:120' $text 2>$null
+    return 'msg'
+}
+
+# ---------- 執行遠端指令 ----------
+function Invoke-Command2($c) {
+    $ok = $true; $out = '完成'
+    try {
+        switch ($c.type) {
+            'lock' {
+                Start-ScheduledTask -TaskName 'PCWatch Lock' -ErrorAction Stop
+                $out = '已鎖定'
+                if (-not (Get-CimInstance Win32_ComputerSystem).UserName) { $out = '目前沒有人登入' }
+            }
+            'message' {
+                $how = Send-Msg $c.args.text
+                if ($how -eq 'tray') { $out = '訊息已顯示（托盤）' }
+                elseif ($how -eq 'msg') { $out = '訊息已顯示' }
+                else { $ok = $false; $out = '無法顯示：托盤沒有在執行，這台電腦也沒有 msg.exe（家用版 Windows）' }
+            }
+            'shutdown' {
+                $t = "管理員將於 $($c.args.delay) 秒後關機。請儲存檔案。 $($c.args.text)"
+                & shutdown.exe /s /f /t $c.args.delay /c $t
+                $out = "將於 $($c.args.delay) 秒後關機"
+            }
+            'restart' {
+                $t = "管理員將於 $($c.args.delay) 秒後重新開機。請儲存檔案。 $($c.args.text)"
+                & shutdown.exe /r /f /t $c.args.delay /c $t
+                $out = "將於 $($c.args.delay) 秒後重新開機"
+            }
+            'cancel' {
+                & shutdown.exe /a 2>$null
+                $out = '已取消關機或重新開機'
+            }
+            'kill' {
+                if ($c.args.pid) {
+                    $p = Get-Process -Id $c.args.pid -ErrorAction Stop
+                    if ($c.args.name -and $p.ProcessName -ne $c.args.name) { throw "PID $($c.args.pid) 已經不是 $($c.args.name)" }
+                    Stop-Process -Id $p.Id -Force -ErrorAction Stop
+                    $out = "已結束 $($p.ProcessName) ($($p.Id))"
+                } else {
+                    $ps = @(Get-Process -Name $c.args.name -ErrorAction Stop)
+                    $ps | Stop-Process -Force -ErrorAction Stop
+                    $out = "已結束 $($ps.Count) 個 $($c.args.name)"
+                }
+            }
+            'inventory' { $script:needInv = $true; $out = '下次回報會附上最新盤點' }
+            'screenshot' { $kb = Get-Screenshot $c.cid; $out = "已擷取畫面（${kb} KB）" }
+            default { $ok = $false; $out = "不認識的指令 $($c.type)" }
+        }
+    } catch { $ok = $false; $out = $_.Exception.Message }
+    return @{ cid = $c.cid; ok = $ok; msg = $out }
+}
+
+# ---------- 主迴圈 ----------
+Write-Log "啟動，伺服器 $Server"
+Register-LockTask
+$id = Get-MachineId
+$script:needInv = $true
+$lastInv = [datetime]::MinValue
+$lastStat = [datetime]::MinValue
+$lastProcs = [datetime]::MinValue
+$wantProcs = $false
+$bl = @(); $blv = -1
+$results = New-Object System.Collections.ArrayList
+$hits = New-Object System.Collections.ArrayList
+$helps = New-Object System.Collections.ArrayList
+$events = New-Object System.Collections.ArrayList
+$reported = @{}
+$prev = Get-NetTotals
+$fails = 0
+
+while ($true) {
+    $now = Get-Date
+
+    # 流量
+    $cur = Get-NetTotals
+    $dt = ($cur.t - $prev.t).TotalSeconds
+    $net = @{ rx = 0; tx = 0 }
+    if ($dt -gt 0.5) {
+        $net.rx = [math]::Max(0, [math]::Round(($cur.rx - $prev.rx) / $dt))
+        $net.tx = [math]::Max(0, [math]::Round(($cur.tx - $prev.tx) / $dt))
+    }
+    $prev = $cur
+
+    # 黑名單：每一輪（約 5 秒）檢查使用者工作階段裡的程式
+    if ($bl.Count -gt 0) {
+        $seen = @{}
+        foreach ($p in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -gt 0 })) {
+            foreach ($r in $bl) {
+                if ($p.ProcessName -like $r.pattern) {
+                    $seen[$p.Id] = $true
+                    if (-not $reported.ContainsKey($p.Id)) {
+                        $killed = $false
+                        if ($r.action -eq 'kill') {
+                            try { Stop-Process -Id $p.Id -Force -ErrorAction Stop; $killed = $true } catch {}
+                            if ($killed) { Send-Msg "這台電腦不允許使用 $($p.ProcessName)，已被關閉。" | Out-Null }
+                        }
+                        [void]$hits.Add(@{ name = $p.ProcessName; pid = $p.Id; pattern = $r.pattern; action = $r.action; killed = $killed })
+                    }
+                    break
+                }
+            }
+        }
+        $reported = $seen
+    }
+
+    # USB 隨身碟插入
+    foreach ($u in @(Get-UsbChanges)) { [void]$events.Add(@{ kind = 'usb'; model = $u.model }) }
+
+    $body = @{ id = $id; name = $env:COMPUTERNAME; net = $net; blv = $blv; av = $AgentVer }
+    try {
+        if ($script:needInv -or ($now - $lastInv).TotalHours -ge 6) { $body.inv = Get-Inventory }
+        if (($now - $lastStat).TotalSeconds -ge 10) { $body.stat = Get-Stat }
+        $act = Get-Activity; if ($act) { $body.act = $act }
+        if ($wantProcs -or ($now - $lastProcs).TotalSeconds -ge 60) { $body.procs = @(Get-Procs); $body.conns = @(Get-NetConns) }
+    } catch { Write-Log "收集資料失敗：$($_.Exception.Message)" }
+    foreach ($r in @(Collect-Deploys)) { [void]$results.Add($r) }
+    if ($results.Count) { $body.results = @($results) }
+    if ($hits.Count) { $body.hits = @($hits) }
+    foreach ($h in @(Get-HelpRequests)) { [void]$helps.Add($h) }
+    if ($helps.Count) { $body.helps = @($helps) }
+    Watch-Tray $events
+    if ($events.Count) { $body.events = @($events) }
+
+    try {
+        $json = $body | ConvertTo-Json -Depth 6 -Compress
+        $resp = Invoke-RestMethod -Uri "$Server/api/agent/sync" -Method Post -UseBasicParsing `
+            -Body ([Text.Encoding]::UTF8.GetBytes($json)) -ContentType 'application/json; charset=utf-8' `
+            -Headers @{ 'X-Agent-Key' = $Key } -TimeoutSec 20
+
+        # 送出成功才清掉
+        if ($body.inv) { $lastInv = $now; $script:needInv = $false }
+        if ($body.stat) { $lastStat = $now }
+        if ($body.procs) { $lastProcs = $now }
+        $results.Clear(); $hits.Clear(); $helps.Clear(); $events.Clear()
+        Write-TrayStatus $true
+        if ($fails -gt 0) { Write-Log '重新連上伺服器' }
+        $fails = 0
+
+        if ($resp.bl) {
+            $blv = $resp.bl.version
+            $bl = @($resp.bl.items | Where-Object { $_.pattern })
+        }
+        if ($resp.av) { Update-Self ([string]$resp.av) }
+        if ($resp.needInv) { $script:needInv = $true }
+        $wantProcs = [bool]$resp.procs
+        foreach ($c in @($resp.cmds)) {
+            if (-not ($c -and $c.cid)) { continue }
+            if ($c.type -eq 'deploy') { $r = Start-Deploy $c; if ($r) { [void]$results.Add($r) } }
+            else { [void]$results.Add((Invoke-Command2 $c)) }
+        }
+        if ($results.Count) { continue }  # 指令結果馬上回報
+    } catch {
+        $fails++
+        if ($fails -eq 1 -or $fails % 60 -eq 0) { Write-Log "連不到伺服器：$($_.Exception.Message)" }
+        if ($hits.Count -gt 100) { $hits.Clear() }
+        if ($helps.Count -gt 10) { $helps.Clear() }
+        if ($events.Count -gt 20) { $events.Clear() }
+        Write-TrayStatus $false
+        Start-Sleep -Seconds ([math]::Min(30, 5 * $fails))
+    }
+    Start-Sleep -Milliseconds 200
+}

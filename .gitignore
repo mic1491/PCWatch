@@ -1,0 +1,16 @@
+# 執行時產生的資料與機密，絕對不要上傳
+server/data/
+**/config.json
+**/設定.txt
+
+# 電腦端執行時產生的
+**/agent.log
+**/*.new
+deploy/
+shotreq/
+
+# 系統 / 編輯器
+node_modules/
+.DS_Store
+Thumbs.db
+*.swp

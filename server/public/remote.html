@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>遠端控制 - PCWatch</title>
+<style>
+html,body{margin:0;height:100%;background:#1d2330;color:#e6e9ef;font:14px "Microsoft JhengHei",system-ui,sans-serif;overflow:hidden}
+#bar{height:44px;display:flex;align-items:center;gap:12px;padding:0 14px;background:#141922;border-bottom:1px solid #2d3547}
+#bar b{font-weight:700}
+#bar .sp{flex:1}
+#status{color:#9aa1ae}
+button{background:#2d3547;color:#fff;border:1px solid #465066;border-radius:7px;padding:5px 12px;cursor:pointer}
+button:hover{border-color:#6b7689}
+button.danger{color:#ffb4b4;border-color:#6b4a4a}
+#screen{position:absolute;top:44px;left:0;right:0;bottom:0;background:#000}
+#msg{position:absolute;top:50%;left:0;right:0;text-align:center;color:#9aa1ae;padding:0 20px}
+</style>
+</head>
+<body>
+<div id="bar">
+  <b id="title">遠端控制</b>
+  <span id="status">連線中…</span>
+  <span class="sp"></span>
+  <label><input type="checkbox" id="viewonly"> 只看不控制</label>
+  <button id="cad">送出 Ctrl+Alt+Del</button>
+  <button id="reconnect">重新連線</button>
+  <button class="danger" id="close">關閉</button>
+</div>
+<div id="screen"></div>
+<div id="msg"></div>
+<script type="module">
+import RFBmod from './novnc.js';
+const RFB = (RFBmod && RFBmod.default) ? RFBmod.default : RFBmod;
+const q = new URLSearchParams(location.search);
+const id = q.get('id'), name = q.get('name') || '';
+document.getElementById('title').textContent = '遠端控制：' + name;
+document.title = '遠端控制 - ' + name;
+const statusEl = document.getElementById('status'), msgEl = document.getElementById('msg');
+let rfb = null;
+function setStatus(t, err) { statusEl.textContent = t; statusEl.style.color = err ? '#ff9a9a' : '#9aa1ae'; }
+
+function connect() {
+  if (rfb) { try { rfb.disconnect(); } catch (e) {} rfb = null; }
+  msgEl.textContent = '';
+  document.getElementById('screen').innerHTML = '';
+  setStatus('連線中…');
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const url = `${proto}://${location.host}/api/vnc?id=${encodeURIComponent(id)}`;
+  try {
+    rfb = new RFB(document.getElementById('screen'), url, {});
+    rfb.scaleViewport = true;
+    rfb.viewOnly = document.getElementById('viewonly').checked;
+    rfb.addEventListener('connect', () => setStatus('已連線'));
+    rfb.addEventListener('disconnect', (e) => {
+      setStatus('已斷線', true);
+      msgEl.innerHTML = '連線中斷。<br>請確認這台電腦已安裝 VNC 伺服器、在線、而且防火牆允許。<br>按「重新連線」再試。';
+    });
+    rfb.addEventListener('credentialsrequired', () => {
+      const pw = prompt('請輸入這台電腦的 VNC 密碼：');
+      rfb.sendCredentials({ password: pw || '' });
+    });
+    rfb.addEventListener('securityfailure', (e) => { setStatus('驗證失敗：' + (e.detail && e.detail.reason || ''), true); });
+  } catch (e) { setStatus('無法建立連線：' + e.message, true); }
+}
+document.getElementById('viewonly').onchange = (e) => { if (rfb) rfb.viewOnly = e.target.checked; };
+document.getElementById('cad').onclick = () => { if (rfb) rfb.sendCtrlAltDel(); };
+document.getElementById('reconnect').onclick = connect;
+document.getElementById('close').onclick = () => window.close();
+connect();
+</script>
+</body>
+</html>
