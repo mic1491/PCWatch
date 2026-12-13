@@ -1,6 +1,9 @@
 'use strict';
 // PCWatch 伺服器：接收學生電腦回報、提供管理看板、轉送遠端指令。
 // 只用 Node.js 內建模組，不需要 npm install。
+const VERSION = '0.9.0-beta';
+const BUILD_DATE = '2026-12-13';
+const AUTHOR = 'Matt';
 const http = require('http');
 const net = require('net');
 const fs = require('fs');
@@ -466,7 +469,10 @@ async function api(req, res, url) {
 
   if (p === '/api/state') {
     const machines = Object.values(state.machines).map((m) => summary(m, now));
-    return send(res, 200, { now, machines, unacked: state.alerts.filter((a) => !a.acked).length, blv: state.blacklist.version });
+    const av = agentVer();
+    const agentOld = machines.filter((m) => m.online && m.agentVer && av && m.agentVer !== av).length;
+    return send(res, 200, { now, machines, unacked: state.alerts.filter((a) => !a.acked).length, blv: state.blacklist.version,
+      ver: VERSION, date: BUILD_DATE, author: AUTHOR, agentVer: av, agentOld });
   }
   if (p === '/api/shot') {
     const L = live.get(url.searchParams.get('id'));

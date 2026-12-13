@@ -45,6 +45,35 @@ function Get-MachineId {
     return ([BitConverter]::ToString($hash) -replace '-', '').Substring(0, 20).ToLower()
 }
 
+# ---------- 可更新的軟體：用 winget 列出有新版的程式（結果快取 20 小時，避免每次盤點都跑）----------
+$script:wingetCache = $null
+$script:wingetAt = [datetime]::MinValue
+function Get-WingetUpgrades {
+    if ($script:wingetCache -and ((Get-Date) - $script:wingetAt).TotalHours -lt 20) { return $script:wingetCache }
+    $result = @{ count = $null; items = @() }   # count = $null 代表沒有 winget / 查不到
+    try {
+        if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { $script:wingetCache = $result; $script:wingetAt = Get-Date; return $result }
+        $raw = & winget upgrade --include-unknown --accept-source-agreements 2>$null | Out-String
+        $lines = $raw -split "`r?`n"
+        $sep = -1
+        for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^-{5,}') { $sep = $i; break } }
+        $items = @()
+        if ($sep -ge 0) {
+            for ($i = $sep + 1; $i -lt $lines.Count; $i++) {
+                $ln = $lines[$i]
+                if (-not $ln.Trim()) { break }                     # 空行＝資料結束
+                if ($ln -match '升級|upgrade|可用|available') { continue }  # 跳過結尾統計行
+                $cols = $ln -split '\s{2,}' | Where-Object { $_ -ne '' }
+                if ($cols.Count -ge 4) { $items += @{ n = $cols[0].Trim(); cur = $cols[-3].Trim(); avail = $cols[-2].Trim() } }
+            }
+        }
+        $result.items = @($items | Select-Object -First 40)
+        $result.count = $items.Count
+    } catch { }
+    $script:wingetCache = $result; $script:wingetAt = Get-Date
+    return $result
+}
+
 # ---------- 硬體與系統盤點 ----------
 function Get-Inventory {
     $cs = Get-CimInstance Win32_ComputerSystem
@@ -140,10 +169,11 @@ function Get-Inventory {
         monitors = $monitors
         printers = $printers
         software = $software
+        winget  = Get-WingetUpgrades
         av      = $av
         sec     = $sec
         boot    = $os.LastBootUpTime.ToString('yyyy-MM-dd HH:mm:ss')
-        agent   = '1.1'
+        agent   = '1.2'
     }
 }
 

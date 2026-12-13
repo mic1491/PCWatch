@@ -127,6 +127,7 @@ canvas{width:100%;height:220px;background:#fff;border:1px solid var(--line);bord
 
 <header>
   <h1>PCWatch</h1>
+  <span class="stat" id="hver"></span>
   <span class="stat" id="hstat"></span>
   <nav>
     <button data-view="pcs" class="on">電腦</button>
@@ -354,8 +355,10 @@ async function refresh() {
   try {
     const s = await api('/api/state');
     machines = s.machines;
+    window.__state = s;
     const on = machines.filter((m) => m.online).length;
     $('#hstat').textContent = `在線 ${on} ／ 共 ${machines.length} 台`;
+    if (s.ver) $('#hver').textContent = `v${s.ver}`;
     const ab = $('#abadge'); ab.hidden = !s.unacked; ab.textContent = s.unacked;
     renderGrid();
     if (view === 'alerts') loadAlerts();
@@ -527,7 +530,15 @@ function renderInfo(d, s, m, inv, st) {
   const av = (inv.av || []).map((x) => `${esc(x.name)} <span class="tag ${x.enabled ? 'ok' : 'fail'}">${x.enabled ? '啟用中' : '未啟用'}</span>${x.enabled && !x.updated ? ' <span class="tag warn">病毒碼過舊</span>' : ''}`).join('<br>');
   const sec = inv.sec || {};
   const sw = inv.software || [];
+  const wg = inv.winget || {};
   const fmtIdle = (n) => n == null ? '—' : n < 60 ? n + ' 秒' : Math.round(n / 60) + ' 分鐘';
+  // Windows 最近更新距今天數
+  let wuDays = null;
+  if (sec.lastUpdate) { const d = Math.round((Date.now() - new Date(sec.lastUpdate).getTime()) / 86400000); if (!isNaN(d)) wuDays = d; }
+  const wuHtml = sec.lastUpdate ? `${esc(sec.lastUpdate)}${wuDays != null ? ` <span class="tag ${wuDays > 60 ? 'fail' : wuDays > 30 ? 'warn' : 'ok'}">${wuDays} 天前</span>` : ''}` : '—';
+  const wgHtml = wg.count == null ? '<span class="muted">—（這台沒有 winget 或查不到）</span>'
+    : wg.count === 0 ? '<span class="tag ok">都是最新</span>'
+    : `<span class="tag warn">${wg.count} 個可更新</span>${(wg.items && wg.items.length) ? `<details style="margin-top:4px"><summary>看清單</summary>${wg.items.map((x) => `${esc(x.n)} <span class="muted">${esc(x.cur)} → ${esc(x.avail)}</span>`).join('<br>')}</details>` : ''}`;
   $('#t-info').innerHTML = `
   <div class="panel kv"><dl>
     <dt>標籤</dt><dd><input type="text" id="mLabel" value="${esc(m.label)}" placeholder="例：圖書館 19 號"></dd>
@@ -563,7 +574,8 @@ function renderInfo(d, s, m, inv, st) {
     <dt>防火牆</dt><dd>${sec.firewall == null ? '—' : (sec.firewall.length ? '<span class="tag ok">開啟（' + sec.firewall.map(esc).join('、') + '）</span>' : '<span class="tag fail">全部關閉</span>')}</dd>
     <dt>BitLocker</dt><dd>${sec.bitlocker ? (sec.bitlocker === 'On' ? '<span class="tag ok">已加密</span>' : '<span class="muted">' + esc(sec.bitlocker) + '</span>') : '—'}</dd>
     <dt>Windows 啟用</dt><dd>${sec.activated == null ? '—' : (sec.activated ? '<span class="tag ok">已啟用</span>' : '<span class="tag warn">未啟用</span>')}</dd>
-    <dt>最近更新</dt><dd>${esc(sec.lastUpdate) || '—'}</dd>
+    <dt>Windows 更新</dt><dd>${wuHtml}</dd>
+    <dt>可更新軟體</dt><dd>${wgHtml}</dd>
     <dt>管理員帳號</dt><dd>${(sec.admins && sec.admins.length) ? sec.admins.map((a) => esc(a.replace(/^.*\\/, ''))).join('、') : '—'}</dd>
   </dl></div>
   <div class="panel"><h3>已安裝軟體 <span class="muted">(${sw.length})</span></h3>
@@ -884,6 +896,7 @@ $('#evKind').onchange = loadEvents;
 // ---------- 安裝說明 ----------
 async function loadSetup() {
   const s = await api('/api/setup');
+  const st = window.__state || {};
   const url = s.urls[0] || `http://伺服器IP:${s.port}`;
   $('#setupBox').innerHTML = `
   <div class="panel"><h3>1. 準備安裝隨身碟（只要做一次）</h3>
@@ -911,8 +924,10 @@ async function loadSetup() {
     </div>
     <p class="muted">密碼以雜湊方式儲存，<code>config.json</code> 裡看不到明碼。變更後其他裝置要重新登入。</p>
   </div>
-  <div class="panel"><h3>電腦端自動更新</h3>
-    <p class="muted" style="margin-top:0">以後要改電腦端程式,不用再一台一台重裝。把新版的 <code>agent.ps1</code>、<code>tray.ps1</code> 放進伺服器的 <code>agent-dist</code> 資料夾,再把 <code>agent-dist\\version.txt</code> 改成新版號(例如 1.3)。所有電腦下次回報時會自動下載新版並重啟,通常幾分鐘內全部更新完。每台電腦的目前版本,看它詳細資料的「程式版本」。</p>
+  <div class="panel"><h3>線上更版</h3>
+    <p style="margin-top:0"><b>學生電腦(自動)</b>：改好新版 <code>agent.ps1</code>／<code>tray.ps1</code> 放進伺服器的 <code>agent-dist</code> 資料夾,把 <code>agent-dist\\version.txt</code> 改成新版號。所有學生電腦下次回報就自動下載、重啟,幾分鐘內全部更新完,不用一台一台碰。</p>
+    <p id="agentUpd" class="muted"></p>
+    <p><b>伺服器</b>：在伺服器資料夾雙擊 <code>server\\更新.bat</code>(需要 git),它會從 GitHub 拉最新版並重啟伺服器;伺服器更新後,<code>agent-dist</code> 也跟著更新,學生端接著自動更新。</p>
   </div>
   <div class="panel"><h3>啟用遠端控制（VNC）</h3>
     <p>詳細資料裡的「遠端控制」按鈕,是透過開源的 UltraVNC 接管電腦。要先在學生電腦裝好 UltraVNC 伺服器(只裝一次):</p>
@@ -927,7 +942,17 @@ async function loadSetup() {
   <div class="panel"><h3>連線加密（HTTPS）</h3>
     <p>目前：${s.scheme === 'https' ? '<span class="tag ok">已啟用 HTTPS</span>' : '<span class="tag warn">HTTP（未加密）</span>'}</p>
     <p class="muted">校內網路用 HTTP 通常可接受。要加密的話，在伺服器用系統管理員身分執行 <code>setup-server.ps1</code> 時加上 <code>-Https</code>，它會自動產生自簽憑證並改走 HTTPS。詳見 README。</p>
+  </div>
+  <div class="panel"><h3>關於</h3>
+    <dl>
+      <dt>版本</dt><dd>${esc(st.ver || '')}</dd>
+      <dt>發行日期</dt><dd>${esc(st.date || '')}</dd>
+      <dt>開發者</dt><dd>${esc(st.author || 'Matt')}</dd>
+      <dt>電腦端最新版</dt><dd>${esc(st.agentVer || '—')}</dd>
+    </dl>
   </div>`;
+  const au = $('#agentUpd');
+  if (au) au.textContent = st.agentOld ? `目前有 ${st.agentOld} 台在線電腦還不是最新版，會自動更新中。` : '所有在線電腦都已是最新版 agent。';
   $('#suDl').onclick = () => { location.href = '/api/setup/config?server=' + encodeURIComponent($('#suUrl').value); };
   $('#pwSave').onclick = async () => {
     if (!$('#pwOld').value || !$('#pwNew').value) { $('#pwMsg').textContent = '請填兩欄'; return; }

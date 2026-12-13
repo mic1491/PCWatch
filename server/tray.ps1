@@ -50,8 +50,10 @@ $miOpen.Font = New-Object System.Drawing.Font $miOpen.Font, ([System.Drawing.Fon
 $miCopy = New-Object System.Windows.Forms.ToolStripMenuItem '複製看板網址（給其他電腦用）'
 $miRestart = New-Object System.Windows.Forms.ToolStripMenuItem '重新啟動伺服器'
 $miExit = New-Object System.Windows.Forms.ToolStripMenuItem '關閉這個圖示（伺服器照常執行）'
+$miVer = New-Object System.Windows.Forms.ToolStripMenuItem 'PCWatch v0.9.0-beta · 開發者 Matt'
+$miVer.Enabled = $false
 foreach ($i in @($miStatus, (New-Object System.Windows.Forms.ToolStripSeparator), $miOpen, $miCopy, $miRestart,
-                 (New-Object System.Windows.Forms.ToolStripSeparator), $miExit)) { [void]$menu.Items.Add($i) }
+                 (New-Object System.Windows.Forms.ToolStripSeparator), $miVer, $miExit)) { [void]$menu.Items.Add($i) }
 $ni.ContextMenuStrip = $menu
 
 $miOpen.add_Click({ Start-Process $script:url })
