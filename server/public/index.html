@@ -930,10 +930,21 @@ async function loadSetup() {
     </div>
     <p class="muted">新密碼可以自己打,或選長度產生亂數(去掉容易看錯的 0 O 1 l I)。密碼以雜湊方式儲存,<code>config.json</code> 裡看不到明碼。變更後其他裝置要重新登入。</p>
   </div>
-  <div class="panel"><h3>線上更版</h3>
-    <p style="margin-top:0"><b>學生電腦(自動)</b>：改好新版 <code>agent.ps1</code>／<code>tray.ps1</code> 放進伺服器的 <code>agent-dist</code> 資料夾,把 <code>agent-dist\\version.txt</code> 改成新版號(第一行版本、第二行日期)。這個檔是<b>唯一的版本來源</b>——看板和托盤顯示的版本、學生端自動更新,全都讀它。改完所有學生電腦下次回報就自動下載新版+新版本檔並重啟,幾分鐘內全部更新完。</p>
+  <div class="panel"><h3>線上更版（GitHub 自動更新）</h3>
+    <div id="updBox" style="margin-bottom:10px">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
+        <span id="updStatus" class="muted">載入版本狀態中…</span>
+        <button id="updCheck">立即檢查更新</button>
+        <button class="pri" id="updApply">立即更新伺服器</button>
+      </div>
+      <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+        <input type="checkbox" id="updAuto">
+        <span>GitHub 有新版時自動更新伺服器（每 6 小時背景檢查一次；伺服器更新後，所有學生端會自動跟著更新）</span>
+      </label>
+      <div id="updMsg" class="muted" style="margin-top:6px"></div>
+    </div>
     <p id="agentUpd" class="muted"></p>
-    <p><b>伺服器</b>：在伺服器資料夾雙擊 <code>server\\更新.bat</code>(需要 git),它會從 GitHub 拉最新版並重啟伺服器;伺服器更新後,<code>agent-dist</code> 也跟著更新,學生端接著自動更新。</p>
+    <p class="muted">免裝 Git，更新時會自動保留 <code>data\\</code> 內的密碼、紀錄與設定檔。也可以隨時在伺服器雙擊 <code>server\\更新.bat</code> 手動更新。發新版時只需更新 <code>version.txt</code> 第一行版號並推送至 GitHub。</p>
   </div>
   <div class="panel"><h3>啟用遠端控制（UltraVNC 全自動安裝）</h3>
     <p>詳細資料裡的「遠端控制」按鈕，透過 UltraVNC 接管學生電腦並由伺服器自動帶入密碼。</p>
@@ -965,6 +976,37 @@ async function loadSetup() {
   </div>`;
   const au = $('#agentUpd');
   if (au) au.textContent = st.agentOld ? `目前有 ${st.agentOld} 台在線電腦還不是最新版，會自動更新中。` : '所有在線電腦都已是最新版 agent。';
+  function renderUpd(u) {
+    const el = $('#updStatus');
+    if (!el) return;
+    $('#updAuto').checked = u.autoUpdate !== false;
+    if (u.updating) {
+      el.innerHTML = '<span class="tag warn">伺服器正在更新並重啟中…</span>';
+    } else if (u.hasUpdate) {
+      el.innerHTML = `<span class="tag warn">發現新版 ${esc(u.latestVer)}</span>（目前 ${esc(u.curVer || '—')}）<a href="${esc(u.releaseUrl)}" target="_blank" style="margin-left:6px">查看更新內容</a>`;
+    } else if (u.latestVer) {
+      el.innerHTML = `<span class="tag ok">已是最新版 ${esc(u.curVer || u.latestVer)}</span>`;
+    } else {
+      el.textContent = `目前版本：${u.curVer || '—'}（尚未檢查 GitHub）`;
+    }
+    if (u.lastError) $('#updMsg').textContent = '檢查失敗：' + u.lastError;
+  }
+  api('/api/update').then(renderUpd).catch(() => {});
+  $('#updCheck').onclick = async () => {
+    $('#updMsg').textContent = '正在連線 GitHub 檢查最新版本…';
+    try { const u = await api('/api/update/check', {}); $('#updMsg').textContent = u.lastError ? ('檢查失敗：' + u.lastError) : (u.hasUpdate ? `找到新版 ${u.latestVer}，可按「立即更新伺服器」` : '已是最新版本'); renderUpd(u); }
+    catch (e) { $('#updMsg').textContent = '失敗：' + e.message; }
+  };
+  $('#updApply').onclick = async () => {
+    if (!confirm('確定要從 GitHub 下載最新版並重啟伺服器？（所有設定與紀錄都會保留，更新期間看板會短暫斷線約 15～30 秒）')) return;
+    $('#updMsg').textContent = '正在啟動更新程式…';
+    try { const r = await api('/api/update/apply', {}); $('#updMsg').textContent = r.msg || '已開始更新，請稍候重新整理'; }
+    catch (e) { $('#updMsg').textContent = '失敗：' + e.message; }
+  };
+  $('#updAuto').onchange = async (e) => {
+    try { await api('/api/update/settings', { autoUpdate: e.target.checked }); $('#updMsg').textContent = e.target.checked ? '已開啟 GitHub 自動更新' : '已關閉自動更新（仍可手動一鍵更新）'; }
+    catch (err) { $('#updMsg').textContent = '失敗：' + err.message; }
+  };
   $('#suDl').onclick = () => { location.href = '/api/setup/config?server=' + encodeURIComponent($('#suUrl').value); };
   $('#pwGen').onclick = () => {
     const n = +$('#pwLen').value;

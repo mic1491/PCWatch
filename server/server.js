@@ -3,11 +3,13 @@
 // 只用 Node.js 內建模組，不需要 npm install。
 const AUTHOR = 'Matt';
 const http = require('http');
+const https = require('https');
 const net = require('net');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
 
 const DATA = path.join(__dirname, 'data');
 const PKG_DIR = path.join(DATA, 'packages');
@@ -715,6 +717,26 @@ async function api(req, res, url) {
       topRules: top(rules), topProgs: top(progs), topUsb: top(usbM), useTop,
     });
   }
+  if (p === '/api/update' && req.method === 'GET') {
+    const vm = versionMeta();
+    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate !== false });
+  }
+  if (p === '/api/update/check' && req.method === 'POST') {
+    await checkGithubUpdate({ autoApply: false });
+    const vm = versionMeta();
+    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate !== false });
+  }
+  if (p === '/api/update/apply' && req.method === 'POST') {
+    const r = triggerServerUpdate();
+    if (!r.ok) return send(res, 400, { error: r.error });
+    return send(res, 200, { ok: true, msg: '已開始更新伺服器，請稍候約 15～30 秒後重新整理頁面' });
+  }
+  if (p === '/api/update/settings' && req.method === 'POST') {
+    const b = await readJson(req);
+    config.autoUpdate = Boolean(b.autoUpdate);
+    saveConfig();
+    return send(res, 200, { ok: true, autoUpdate: config.autoUpdate });
+  }
   if (p === '/api/setup') return send(res, 200, { agentKey: config.agentKey, urls: localUrls(), port: PORT, scheme: global.__scheme || 'http', vncPassword: config.vncPassword || '', vncPort: VNC_PORT });
   if (p === '/api/vnc-cred' && req.method === 'GET') return send(res, 200, { password: config.vncPassword || '' });
   if (p === '/api/vnc-password' && req.method === 'POST') {
@@ -844,9 +866,122 @@ server.on('upgrade', (req, socket) => {
 });
 server.requestTimeout = 30000;
 server.keepAliveTimeout = 10000;
+// ---------- GitHub 線上檢查與自動更版 ----------
+const GITHUB_REPO = (config.githubRepo || 'mic1491/PCWatch').trim();
+const updateState = {
+  repo: GITHUB_REPO,
+  latestVer: '',
+  latestDate: '',
+  releaseUrl: `https://github.com/${GITHUB_REPO}/releases`,
+  zipUrl: `https://github.com/${GITHUB_REPO}/archive/refs/heads/main.zip`,
+  hasUpdate: false,
+  checkedAt: 0,
+  updating: false,
+  lastError: '',
+};
+function parseVer(v) {
+  const s = String(v || '').trim().replace(/^v/i, '');
+  const [core, pre = ''] = s.split('-', 2);
+  const nums = core.split('.').map((x) => parseInt(x, 10) || 0);
+  return { nums, pre, raw: s };
+}
+function isNewerVer(remote, local) {
+  const r = parseVer(remote), l = parseVer(local);
+  if (!r.raw || r.raw === l.raw) return false;
+  const len = Math.max(r.nums.length, l.nums.length);
+  for (let i = 0; i < len; i++) {
+    const a = r.nums[i] || 0, b = l.nums[i] || 0;
+    if (a !== b) return a > b;
+  }
+  // 主版號相同時：正式版 > beta/rc 預覽版，或預覽版字典序較新
+  if (l.pre && !r.pre) return true;
+  if (!l.pre && r.pre) return false;
+  return r.pre > l.pre;
+}
+function httpsGetText(targetUrl, redirects = 3) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(targetUrl, { headers: { 'User-Agent': 'PCWatch-Server' }, timeout: 15000 }, (res) => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
+        res.resume();
+        return httpsGetText(res.headers.location, redirects - 1).then(resolve, reject);
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        res.resume();
+        return reject(new Error('HTTP ' + res.statusCode));
+      }
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { data += c; if (data.length > 512 * 1024) { req.destroy(); reject(new Error('response too large')); } });
+      res.on('end', () => resolve(data));
+    });
+    req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
+    req.on('error', reject);
+  });
+}
+function triggerServerUpdate() {
+  if (updateState.updating) return { ok: false, error: '更新正在進行中' };
+  const script = path.join(__dirname, 'update-server.ps1');
+  if (!fs.existsSync(script)) return { ok: false, error: '找不到 update-server.ps1' };
+  if (process.platform !== 'win32') return { ok: false, error: '自動更版腳本僅支援 Windows 伺服器' };
+  updateState.updating = true;
+  updateState.lastError = '';
+  try {
+    const child = spawn('powershell.exe', [
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+      '-File', script, '-Repo', GITHUB_REPO, '-ZipUrl', updateState.zipUrl,
+    ], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.unref();
+    logEvent('system', '', `觸發伺服器線上更版（目標版本 ${updateState.latestVer || 'main'}）`);
+    return { ok: true };
+  } catch (e) {
+    updateState.updating = false;
+    updateState.lastError = e.message;
+    return { ok: false, error: e.message };
+  }
+}
+async function checkGithubUpdate({ autoApply = false } = {}) {
+  updateState.lastError = '';
+  try {
+    const cur = versionMeta().version;
+    let latestVer = '', latestDate = '';
+    // 優先讀 raw version.txt（無 GitHub API 速率限制、格式與本機一致）
+    try {
+      const txt = await httpsGetText(`https://raw.githubusercontent.com/${GITHUB_REPO}/main/server/agent-dist/version.txt`);
+      const lines = txt.replace(/^\uFEFF/, '').split(/\r?\n/);
+      latestVer = (lines[0] || '').trim();
+      latestDate = (lines[1] || '').trim();
+    } catch {}
+    // 補充查詢 GitHub Releases 取得 release 網址與 tag
+    try {
+      const relJson = await httpsGetText(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=1`);
+      const arr = JSON.parse(relJson);
+      if (Array.isArray(arr) && arr[0]) {
+        const rel = arr[0];
+        if (rel.html_url) updateState.releaseUrl = rel.html_url;
+        if (!latestVer && rel.tag_name) latestVer = String(rel.tag_name).replace(/^v/i, '');
+      }
+    } catch {}
+    if (!latestVer) throw new Error('無法從 GitHub 取得版本資訊');
+    updateState.latestVer = latestVer;
+    updateState.latestDate = latestDate;
+    updateState.checkedAt = Date.now();
+    updateState.hasUpdate = isNewerVer(latestVer, cur);
+    if (updateState.hasUpdate && autoApply && config.autoUpdate !== false && !updateState.updating) {
+      console.log(`發現 GitHub 新版 ${latestVer}（目前 ${cur}），自動更新伺服器…`);
+      triggerServerUpdate();
+    }
+  } catch (e) {
+    updateState.checkedAt = Date.now();
+    updateState.lastError = e.message;
+  }
+}
+
 server.listen(PORT, () => {
   console.log('PCWatch 伺服器已啟動' + (scheme === 'https' ? '（HTTPS 加密）' : ''));
   for (const u of localUrls()) console.log('  看板網址：' + u);
   console.log('  電腦端金鑰：' + config.agentKey);
   console.log('  （忘記管理密碼可刪掉 data/config.json 重新產生，或用看板的「變更密碼」）');
+  // 啟動 60 秒後檢查一次 GitHub 更新，之後每 6 小時檢查一次
+  setTimeout(() => checkGithubUpdate({ autoApply: true }), 60 * 1000).unref();
+  setInterval(() => checkGithubUpdate({ autoApply: true }), 6 * 3600 * 1000).unref();
 });

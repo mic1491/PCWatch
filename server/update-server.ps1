@@ -1,0 +1,95 @@
+﻿# PCWatch 伺服器線上更版（免裝 Git，直接從 GitHub 下載最新版並保留 data 設定與紀錄）
+# 可由看板自動觸發，或雙擊 server\更新.bat 手動執行。
+param(
+    [string]$Repo = 'mic1491/PCWatch',
+    [string]$ZipUrl = '',
+    [switch]$NoRestart
+)
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$serverDir = $PSScriptRoot
+$dataDir = Join-Path $serverDir 'data'
+New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+$logFile = Join-Path $dataDir 'update.log'
+
+function Log($m) {
+    $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m"
+    Write-Host $line
+    try { Add-Content -Path $logFile -Value $line -Encoding UTF8 } catch {}
+}
+
+if (-not $ZipUrl) { $ZipUrl = "https://github.com/$Repo/archive/refs/heads/main.zip" }
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$tmpZip = Join-Path $env:TEMP "pcwatch-update-$stamp.zip"
+$tmpDir = Join-Path $env:TEMP "pcwatch-update-$stamp"
+
+try {
+    Log "開始更新 PCWatch（來源：$ZipUrl）"
+    Invoke-WebRequest -Uri $ZipUrl -OutFile $tmpZip -UseBasicParsing -Headers @{ 'User-Agent' = 'PCWatch-Updater' } -TimeoutSec 120
+
+    Log '解壓縮更新檔…'
+    Expand-Archive -Path $tmpZip -DestinationPath $tmpDir -Force
+    $root = Get-ChildItem -Path $tmpDir -Directory | Select-Object -First 1
+    if (-not $root) { throw '壓縮檔內容異常：找不到根目錄' }
+    $srcServer = Join-Path $root.FullName 'server'
+    if (-not (Test-Path (Join-Path $srcServer 'server.js'))) { throw '壓縮檔內容異常：找不到 server\server.js' }
+    if (-not (Test-Path (Join-Path $srcServer 'agent-dist\version.txt'))) { throw '壓縮檔內容異常：找不到 agent-dist\version.txt' }
+
+    $newVer = ((Get-Content (Join-Path $srcServer 'agent-dist\version.txt') -TotalCount 1) -join '').Trim()
+    Log "驗證通過，準備套用版本：$newVer"
+
+    # 若由排程啟動，先暫停伺服器避免檔案鎖定
+    $hasTask = $null -ne (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue)
+    if ($hasTask -and -not $NoRestart) {
+        Log '暫停 PCWatch Server 服務…'
+        Stop-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+    }
+
+    # 複製 server/*，嚴格保留 data/（設定、紀錄、套件、憑證）
+    Get-ChildItem -Path $srcServer -Force | Where-Object { $_.Name -ne 'data' } | ForEach-Object {
+        $dst = Join-Path $serverDir $_.Name
+        if ($_.PSIsContainer) {
+            New-Item -ItemType Directory -Force -Path $dst | Out-Null
+            Copy-Item -Path (Join-Path $_.FullName '*') -Destination $dst -Recurse -Force
+        } else {
+            Copy-Item -Path $_.FullName -Destination $dst -Force
+        }
+    }
+
+    # 若上層是完整專案資料夾（有 agent\install.ps1），一併同步 agent、extras 與文件
+    $parentDir = Split-Path -Parent $serverDir
+    if (Test-Path (Join-Path $parentDir 'agent\install.ps1')) {
+        foreach ($sub in @('agent', 'extras')) {
+            $srcSub = Join-Path $root.FullName $sub
+            if (Test-Path $srcSub) {
+                $dstSub = Join-Path $parentDir $sub
+                New-Item -ItemType Directory -Force -Path $dstSub | Out-Null
+                # 保留 agent\設定.txt（使用者本機設定檔）
+                Get-ChildItem -Path $srcSub -Force | Where-Object { $_.Name -ne '設定.txt' } | ForEach-Object {
+                    Copy-Item -Path $_.FullName -Destination (Join-Path $dstSub $_.Name) -Recurse -Force
+                }
+            }
+        }
+        foreach ($doc in @('README.md', 'ROADMAP.md', 'TESTING.md', 'THIRD-PARTY.md', 'LICENSE')) {
+            $srcDoc = Join-Path $root.FullName $doc
+            if (Test-Path $srcDoc) { Copy-Item -Path $srcDoc -Destination (Join-Path $parentDir $doc) -Force }
+        }
+    }
+
+    if ($hasTask -and -not $NoRestart) {
+        Log '重新啟動 PCWatch Server 服務…'
+        Start-ScheduledTask -TaskName 'PCWatch Server'
+    }
+    Log "更新完成（版本：$newVer）。在線學生電腦會在幾分鐘內自動更新到最新版 agent。"
+} catch {
+    Log "更新失敗：$($_.Exception.Message)"
+    if (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue) {
+        Start-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue
+    }
+    exit 1
+} finally {
+    Remove-Item -Path $tmpZip -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+}
