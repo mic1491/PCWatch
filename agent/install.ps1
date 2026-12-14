@@ -1,9 +1,12 @@
-﻿# 安裝 PCWatch 電腦端程式（需要系統管理員權限）
-# 一般用法：雙擊「安裝.bat」。
-# 伺服器網址和金鑰的來源，依序是：指令參數 → 同資料夾的 設定.txt → 現場輸入（輸入後會存成 設定.txt，下一台就不用再輸入）
+﻿# 安裝 PCWatch 電腦端程式（需要系統管理員權限，並自動安裝 UltraVNC 遠端控制伺服器）
+# 一般用法：把看板下載的「設定.txt」放進同資料夾，雙擊「安裝.bat」即可一鍵完成。
+# 伺服器網址、金鑰與 VNC 密碼的來源，依序是：指令參數 → 同資料夾的 設定.txt → 現場輸入
 param(
     [string]$Server,
-    [string]$Key
+    [string]$Key,
+    [string]$VncPass,
+    [string]$VncInstaller,
+    [switch]$SkipVnc
 )
 $ErrorActionPreference = 'Stop'
 
@@ -12,10 +15,13 @@ if (-not $isAdmin) { Write-Host '需要系統管理員權限。請雙擊「安�
 
 # ---------- 讀取設定 ----------
 $cfgFile = Join-Path $PSScriptRoot '設定.txt'
-if ((-not $Server -or -not $Key) -and (Test-Path $cfgFile)) {
+if (Test-Path $cfgFile) {
     foreach ($line in Get-Content $cfgFile -Encoding UTF8) {
         if ($line -match '^\s*server\s*=\s*(.+?)\s*$' -and -not $Server) { $Server = $Matches[1] }
         if ($line -match '^\s*key\s*=\s*(.+?)\s*$' -and -not $Key) { $Key = $Matches[1] }
+        if ($line -match '^\s*vncpass\s*=\s*(.+?)\s*$' -and -not $VncPass) { $VncPass = $Matches[1] }
+        if ($line -match '^\s*vncinstaller\s*=\s*(.+?)\s*$' -and -not $VncInstaller) { $VncInstaller = $Matches[1] }
+        if ($line -match '^\s*vnc\s*=\s*(0|false|no|off)\s*$') { $SkipVnc = $true }
     }
 }
 if (-not $Server -or -not $Key) {
@@ -23,9 +29,12 @@ if (-not $Server -or -not $Key) {
     Write-Host '輸入一次之後會存成 設定.txt，之後其他電腦雙擊就能直接安裝。'
     if (-not $Server) { $Server = (Read-Host '伺服器網址（例：http://192.168.10.5:8787）').Trim() }
     if (-not $Key) { $Key = (Read-Host '電腦端金鑰').Trim() }
+    if (-not $VncPass -and -not $SkipVnc) { $VncPass = (Read-Host 'VNC 遠端控制密碼（4～8 字，留空則跳過安裝 UltraVNC）').Trim() }
     if ($Server -notmatch '^https?://') { $Server = 'http://' + $Server }
     try {
-        Set-Content -Path $cfgFile -Value @("server=$Server", "key=$Key") -Encoding UTF8
+        $lines = @("server=$Server", "key=$Key")
+        if ($VncPass) { $lines += "vncpass=$VncPass" }
+        Set-Content -Path $cfgFile -Value $lines -Encoding UTF8
         Write-Host "已存成 $cfgFile"
     } catch { Write-Host '設定.txt 存不了（資料夾可能是唯讀），這次照樣安裝。' -ForegroundColor Yellow }
 }
@@ -81,9 +90,123 @@ $ts = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBa
 Register-ScheduledTask -TaskName 'PCWatch Tray' -Action $ta -Trigger $tt -Principal $tp -Settings $ts -Force | Out-Null
 Start-ScheduledTask -TaskName 'PCWatch Tray'   # 目前登入的人馬上就看得到圖示
 
+# ---------- 自動安裝並強化 UltraVNC 伺服器（遠端控制用） ----------
+function ConvertTo-VncPassHex([string]$plain) {
+    $buf = New-Object byte[] 8
+    $bytes = [System.Text.Encoding]::ASCII.GetBytes($plain)
+    $len = [Math]::Min(8, $bytes.Length)
+    if ($len -gt 0) { [Array]::Copy($bytes, $buf, $len) }
+    $des = [System.Security.Cryptography.DES]::Create()
+    $des.Mode = [System.Security.Cryptography.CipherMode]::ECB
+    $des.Padding = [System.Security.Cryptography.PaddingMode]::None
+    $des.Key = [byte[]](0xE8, 0x4A, 0xD6, 0x60, 0xC4, 0x72, 0x1A, 0xE0)
+    $enc = $des.CreateEncryptor().TransformFinalBlock($buf, 0, 8)
+    $des.Dispose()
+    return (([BitConverter]::ToString($enc) -replace '-', '') + '00')
+}
+function Find-WinVnc {
+    foreach ($p in @("$env:ProgramFiles\uvnc bvba\UltraVNC\winvnc.exe", "${env:ProgramFiles(x86)}\uvnc bvba\UltraVNC\winvnc.exe")) {
+        if (Test-Path $p) { return (Split-Path -Parent $p) }
+    }
+    $found = Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} -Recurse -Filter 'winvnc.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found) { return $found.DirectoryName }
+    return $null
+}
+function Find-Winget {
+    $c = Get-Command winget -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    $w = Get-ChildItem "$env:ProgramFiles\WindowsApps\Microsoft.DesktopAppInstaller_*_x64__8wekyb3d8bbwe\winget.exe" -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    if ($w) { return $w.FullName }
+    return $null
+}
+
+$vncOk = $false
+if (-not $SkipVnc -and $VncPass) {
+    Write-Host ''
+    Write-Host '正在自動安裝與設定 UltraVNC 遠端控制伺服器…' -ForegroundColor Cyan
+    try {
+        $vncDir = Find-WinVnc
+        if (-not $vncDir) {
+            # 1) 優先用指定安裝檔或同資料夾內的 UltraVNC*.exe（離線／區網最快）
+            $exePath = $null
+            if ($VncInstaller) {
+                if ($VncInstaller -match '^https?://') {
+                    $exePath = Join-Path $env:TEMP 'uvnc_setup.exe'
+                    Write-Host "  下載 UltraVNC 安裝檔：$VncInstaller"
+                    Invoke-WebRequest -Uri $VncInstaller -OutFile $exePath -UseBasicParsing -TimeoutSec 600
+                } elseif (Test-Path $VncInstaller) {
+                    $exePath = $VncInstaller
+                }
+            }
+            if (-not $exePath) {
+                $localExe = Get-ChildItem -Path $PSScriptRoot -Filter 'UltraVNC*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($localExe) { $exePath = $localExe.FullName }
+            }
+            if ($exePath) {
+                Write-Host "  使用安裝檔靜默安裝：$exePath"
+                Start-Process $exePath -ArgumentList '/verysilent', '/norestart', '/components=ultravnc_server', '/tasks=installservice,startservice' -Wait | Out-Null
+            } else {
+                # 2) 自動透過 winget 安裝
+                $wg = Find-Winget
+                if ($wg) {
+                    Write-Host '  透過 winget 自動下載並靜默安裝 UltraVNC Server…'
+                    & $wg install --id uvncbvba.UltraVnc --exact --silent --accept-package-agreements --accept-source-agreements --override '/VERYSILENT /NORESTART /COMPONENTS=ultravnc_server /TASKS=installservice,startservice' | Out-Null
+                } else {
+                    throw '找不到 winget，且資料夾內也沒有 UltraVNC*.exe 安裝檔。'
+                }
+            }
+            Start-Sleep -Seconds 3
+            $vncDir = Find-WinVnc
+        }
+        if (-not $vncDir) { throw 'UltraVNC 安裝後找不到 winvnc.exe（請檢查網路或手動放入 UltraVNC*.exe）。' }
+
+        # 確保 uvnc_service 服務已註冊
+        $svc = 'uvnc_service'
+        if (-not (Get-Service $svc -ErrorAction SilentlyContinue)) {
+            Start-Process (Join-Path $vncDir 'winvnc.exe') -ArgumentList '-install' -Wait -NoNewWindow -ErrorAction SilentlyContinue | Out-Null
+            Start-Sleep -Seconds 2
+        }
+
+        # 寫入 ultravnc.ini（自動加密密碼、隱藏工作列圖示、固定 5900 埠）
+        Stop-Service $svc -ErrorAction SilentlyContinue
+        $hexPw = ConvertTo-VncPassHex $VncPass
+        $ini = "[ultravnc]`r`npasswd=$hexPw`r`n[admin]`r`nDisableTrayIcon=1`r`nPortNumber=5900`r`nAutoPortSelect=0`r`n"
+        Set-Content -Path (Join-Path $vncDir 'ultravnc.ini') -Value $ini -Encoding ASCII
+
+        # 防火牆放行 5900
+        if (-not (Get-NetFirewallRule -DisplayName 'PCWatch VNC' -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -DisplayName 'PCWatch VNC' -Direction Inbound -Protocol TCP -LocalPort 5900 -Action Allow -Profile Any | Out-Null
+        }
+
+        # 服務開機自啟＋失敗自動重啟
+        & sc.exe config $svc start= auto | Out-Null
+        & sc.exe failure $svc reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
+
+        # 移除捷徑避免學生看到或誤動
+        Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter '*UltraVNC*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        Get-ChildItem "$env:PUBLIC\Desktop" -Filter '*UltraVNC*' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+
+        Start-Service $svc -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+        $st = Get-Service $svc -ErrorAction SilentlyContinue
+        if ($st -and $st.Status -eq 'Running') {
+            $vncOk = $true
+            Write-Host 'UltraVNC 遠端控制伺服器已自動安裝並啟動。' -ForegroundColor Green
+        } else {
+            Write-Host 'UltraVNC 已安裝，但服務尚未啟動，請稍後檢查 uvnc_service。' -ForegroundColor Yellow
+        }
+    } catch {
+        Write-Host "UltraVNC 自動安裝未完成（PCWatch Agent 仍已正常安裝）：$($_.Exception.Message)" -ForegroundColor Yellow
+    }
+} elseif (-not $SkipVnc -and -not $VncPass) {
+    Write-Host '（設定.txt 未包含 vncpass，已跳過 UltraVNC 安裝。請從看板重新下載 設定.txt 以啟用一鍵安裝 UltraVNC。）' -ForegroundColor Yellow
+}
+
 Write-Host ''
 if ($reachable) {
-    Write-Host "安裝完成，已連上 $Server。這台電腦（$env:COMPUTERNAME）幾秒內會出現在看板上。" -ForegroundColor Green
+    $extra = if ($vncOk) { '（含 UltraVNC 遠端控制）' } else { '' }
+    Write-Host "安裝完成$extra，已連上 $Server。這台電腦（$env:COMPUTERNAME）幾秒內會出現在看板上。" -ForegroundColor Green
 } else {
     Write-Host "安裝完成，但現在連不到 $Server。" -ForegroundColor Yellow
     Write-Host '程式會自己每隔一段時間重試。請檢查：伺服器有沒有開、IP 對不對、防火牆或 VLAN 有沒有擋 8787 埠。' -ForegroundColor Yellow

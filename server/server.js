@@ -41,6 +41,14 @@ function checkPw(pw, salt, hash) {
 }
 function saveConfig() { fs.writeFileSync(CFG_FILE, JSON.stringify(config, null, 2)); }
 
+// 好讀的亂數密碼（去掉容易看錯的 0O1lI）
+function genPw(n) {
+  const cs = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s = ''; const b = crypto.randomBytes(n);
+  for (let i = 0; i < n; i++) s += cs[b[i] % cs.length];
+  return s;
+}
+
 // ---------- 設定 ----------
 let config;
 if (fs.existsSync(CFG_FILE)) {
@@ -53,20 +61,17 @@ if (fs.existsSync(CFG_FILE)) {
     saveConfig();
     console.log('已把管理密碼改為雜湊儲存（config.json 不再有明碼）');
   }
+  if (!config.vncPassword) {
+    config.vncPassword = genPw(8);
+    saveConfig();
+  }
 } else {
   const pw = rand(6);
   const h = hashPw(pw);
-  config = { port: 8787, agentKey: rand(24), adminSalt: h.salt, adminHash: h.hash };
+  config = { port: 8787, agentKey: rand(24), adminSalt: h.salt, adminHash: h.hash, vncPassword: genPw(8) };
   saveConfig();
   console.log('第一次啟動，已建立 data/config.json');
   console.log('管理密碼（只會顯示這一次，請記下來）：' + pw);
-}
-// 好讀的亂數密碼（去掉容易看錯的 0O1lI）
-function genPw(n) {
-  const cs = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let s = ''; const b = crypto.randomBytes(n);
-  for (let i = 0; i < n; i++) s += cs[b[i] % cs.length];
-  return s;
 }
 // --set-password <密碼 | random:長度>：設定管理密碼後結束（給安裝用）
 {
@@ -710,10 +715,21 @@ async function api(req, res, url) {
       topRules: top(rules), topProgs: top(progs), topUsb: top(usbM), useTop,
     });
   }
-  if (p === '/api/setup') return send(res, 200, { agentKey: config.agentKey, urls: localUrls(), port: PORT, scheme: global.__scheme || 'http' });
+  if (p === '/api/setup') return send(res, 200, { agentKey: config.agentKey, urls: localUrls(), port: PORT, scheme: global.__scheme || 'http', vncPassword: config.vncPassword || '', vncPort: VNC_PORT });
+  if (p === '/api/vnc-cred' && req.method === 'GET') return send(res, 200, { password: config.vncPassword || '' });
+  if (p === '/api/vnc-password' && req.method === 'POST') {
+    const b = await readJson(req);
+    const pw = String(b.password || '').trim();
+    if (pw.length < 4 || pw.length > 8) return send(res, 400, { error: 'VNC 密碼需為 4～8 個英數字（UltraVNC 上限 8 字）' });
+    if (!/^[\x20-\x7E]+$/.test(pw)) return send(res, 400, { error: 'VNC 密碼只能使用半形英數符號' });
+    config.vncPassword = pw;
+    saveConfig();
+    return send(res, 200, { ok: true, password: pw });
+  }
   if (p === '/api/setup/config') {
     const u = url.searchParams.get('server') || localUrls()[0] || `http://127.0.0.1:${PORT}`;
     let body = '\uFEFF' + `server=${str(u, 200)}\r\nkey=${config.agentKey}\r\n`;
+    if (config.vncPassword && url.searchParams.get('novnc') !== '1') body += `vncpass=${config.vncPassword}\r\n`;
     if ((global.__scheme === 'https') && config.pin) body += `pin=${config.pin}\r\n`;
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
       'Content-Disposition': "attachment; filename=\"config.txt\"; filename*=UTF-8''" + encodeURIComponent('設定.txt') });

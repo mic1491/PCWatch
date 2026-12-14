@@ -904,11 +904,11 @@ async function loadSetup() {
     <p>伺服器網址：<select id="suUrl">${(s.urls.length ? s.urls : [url]).map((u) => `<option>${esc(u)}</option>`).join('')}</select>
       <button class="pri" id="suDl">下載 設定.txt</button></p>
     ${s.urls.length > 1 ? `<p class="muted">這台伺服器有多個 IP，請選學生電腦連得到的那一個（通常是學校內網那段）。</p>` : ''}
-    <p class="muted">設定.txt 裡有網址和金鑰。如果沒放設定檔，第一次雙擊安裝時會要你輸入，輸入完也會自動存成設定.txt。</p>
+    <p class="muted">設定.txt 裡有網址、金鑰與 VNC 密碼（雙擊 <code>安裝.bat</code> 時會一併自動安裝 UltraVNC 伺服器）。如果沒放設定檔，第一次雙擊安裝時會要你輸入，輸入完也會自動存成設定.txt。</p>
   </div>
-  <div class="panel"><h3>2. 到每台學生電腦安裝</h3>
-    <p>打開 <code>agent</code> 資料夾，<b>雙擊「安裝.bat」</b>，跳出「是否允許這個 App 變更你的裝置」時按<b>是</b>，看到綠色的「安裝完成」就好了。幾秒後這台電腦會出現在看板上。</p>
-    <p class="muted">有還原卡或還原軟體的電腦，要先解除還原再安裝，裝完重開機確認看板上有出現，再開回還原。</p>
+  <div class="panel"><h3>2. 到每台學生電腦安裝（含 UltraVNC 自動安裝）</h3>
+    <p>打開 <code>agent</code> 資料夾，<b>雙擊「安裝.bat」</b>，跳出「是否允許這個 App 變更你的裝置」時按<b>是</b>，它會自動安裝 PCWatch Agent、托盤圖示，並透過 <code>winget</code>（或同資料夾的 <code>UltraVNC*.exe</code>）自動靜默安裝與強化 UltraVNC 伺服器。看到綠色的「安裝完成」就好了。</p>
+    <p class="muted">有還原卡或還原軟體的電腦，要先解除還原再安裝，裝完重開機確認看板上有出現，再開回還原。若某台電腦不想裝 UltraVNC，可在設定.txt 加上 <code>vnc=0</code> 或執行 <code>install.ps1 -SkipVnc</code>。</p>
   </div>
   <div class="panel"><h3>移除</h3><p>雙擊 <code>agent</code> 資料夾裡的「移除.bat」。</p></div>
   <div class="panel"><h3>進階：用指令安裝或大量安裝</h3>
@@ -935,15 +935,21 @@ async function loadSetup() {
     <p id="agentUpd" class="muted"></p>
     <p><b>伺服器</b>：在伺服器資料夾雙擊 <code>server\\更新.bat</code>(需要 git),它會從 GitHub 拉最新版並重啟伺服器;伺服器更新後,<code>agent-dist</code> 也跟著更新,學生端接著自動更新。</p>
   </div>
-  <div class="panel"><h3>啟用遠端控制（VNC）</h3>
-    <p>詳細資料裡的「遠端控制」按鈕,是透過開源的 UltraVNC 接管電腦。要先在學生電腦裝好 UltraVNC 伺服器(只裝一次):</p>
-    <p>最省事的做法:用壓縮檔裡 <code>extras\\setup-ultravnc.ps1</code> 自動安裝+強化,透過「派送」送到全校。</p>
-    <ol style="margin:0 0 8px;padding-left:20px;line-height:1.9">
-      <li>在一台電腦裝一次 UltraVNC(uvnc.com,x64),用它的介面設好 VNC 密碼、勾「Disable TrayIcon」,把它的 <code>ultravnc.ini</code> 內容貼進 <code>setup-ultravnc.ps1</code>;安裝檔網址也填進去。</li>
-      <li>把 <code>setup-ultravnc.ps1</code> 上傳到「派送」,送到要啟用的電腦。它會安靜安裝成服務、不顯示工作列圖示、設定學生停不掉、開防火牆、被停會自動重啟。</li>
-      <li>裝成服務後,連 UAC、鎖定/登入畫面都控制得到。</li>
+  <div class="panel"><h3>啟用遠端控制（UltraVNC 全自動安裝）</h3>
+    <p>詳細資料裡的「遠端控制」按鈕，透過 UltraVNC 接管學生電腦並由伺服器自動帶入密碼。</p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0">
+      <span class="muted">全校 VNC 密碼（4～8 字）：</span>
+      <input type="text" id="vncPw" value="${esc(s.vncPassword || '')}" maxlength="8" style="width:130px;font-family:monospace">
+      <button id="vncGen">亂數產生</button>
+      <button class="pri" id="vncSave">儲存</button>
+      <span class="muted" id="vncMsg"></span>
+    </div>
+    <ol style="margin:6px 0 8px;padding-left:20px;line-height:1.9">
+      <li><b>全新安裝（一鍵全自動）</b>：上方下載 <code>設定.txt</code> 放進 <code>agent</code> 資料夾，在學生電腦雙擊 <code>安裝.bat</code>，即自動安裝 PCWatch + UltraVNC 伺服器、自動加密寫入密碼、隱藏工作列圖示、開防火牆 5900、設定服務自啟與防停用。（若學生電腦沒網路，可先把 UltraVNC 安裝檔 <code>UltraVNC*.exe</code> 放進 <code>agent</code> 資料夾即可離線安裝。）</li>
+      <li><b>已裝好 Agent 的電腦（遠端派送）</b>：打開 <code>extras\\setup-ultravnc.ps1</code>，把上方 VNC 密碼填進 <code>$VncPassword</code>，上傳到看板「派送」送到目標電腦即可（會自動走 winget 下載安裝與加密寫入設定）。</li>
+      <li>裝成系統服務後，連 UAC、鎖定／登入畫面都控制得到；點「遠端控制」會自動帶入這組 VNC 密碼連線。</li>
     </ol>
-    <p class="muted">裝好後,在看板點某台電腦 →「遠端控制」,會開新視窗連過去,第一次會問你剛剛設的 VNC 密碼。VNC 預設埠 5900,要改的話在 <code>data\\config.json</code> 加 <code>"vncPort": 埠號</code>。遠端控制的連線經過伺服器轉送,只有登入看板的人能用。</p>
+    <p class="muted">VNC 預設埠 ${esc(String(s.vncPort || 5900))}，要改的話在 <code>data\\config.json</code> 加 <code>"vncPort": 埠號</code>。更改 VNC 密碼後，請重新下載 <code>設定.txt</code> 或重新派送 <code>setup-ultravnc.ps1</code>。</p>
   </div>
   <div class="panel"><h3>連線加密（HTTPS）</h3>
     <p>目前：${s.scheme === 'https' ? '<span class="tag ok">已啟用 HTTPS</span>' : '<span class="tag warn">HTTP（未加密）</span>'}</p>
@@ -972,6 +978,18 @@ async function loadSetup() {
     if ($('#pwNew').value.length < 5) { $('#pwMsg').textContent = '新密碼至少 5 個字'; return; }
     try { await api('/api/password', { old: $('#pwOld').value, new: $('#pwNew').value }); $('#pwMsg').textContent = '已變更，請用新密碼重新登入'; $('#pwOld').value = ''; $('#pwNew').value = ''; }
     catch (e) { $('#pwMsg').textContent = '失敗：' + e.message; }
+  };
+  $('#vncGen').onclick = () => {
+    const cs = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const a = new Uint32Array(8); crypto.getRandomValues(a);
+    $('#vncPw').value = [...a].map((x) => cs[x % cs.length]).join('');
+    $('#vncMsg').textContent = '已產生，按「儲存」套用';
+  };
+  $('#vncSave').onclick = async () => {
+    const pw = $('#vncPw').value.trim();
+    if (pw.length < 4 || pw.length > 8) { $('#vncMsg').textContent = '需為 4～8 個英數字'; return; }
+    try { await api('/api/vnc-password', { password: pw }); $('#vncMsg').textContent = '已儲存（新下載的 設定.txt 會自動帶入）'; }
+    catch (e) { $('#vncMsg').textContent = '失敗：' + e.message; }
   };
 }
 

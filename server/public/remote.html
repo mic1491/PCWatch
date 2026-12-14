@@ -37,11 +37,19 @@ const id = q.get('id'), name = q.get('name') || '';
 document.getElementById('title').textContent = '遠端控制：' + name;
 document.title = '遠端控制 - ' + name;
 const statusEl = document.getElementById('status'), msgEl = document.getElementById('msg');
-let rfb = null;
+let rfb = null, autoPw = '', triedAuto = false;
 function setStatus(t, err) { statusEl.textContent = t; statusEl.style.color = err ? '#ff9a9a' : '#9aa1ae'; }
+
+async function loadCred() {
+  try {
+    const r = await fetch('/api/vnc-cred');
+    if (r.ok) { const d = await r.json(); autoPw = d.password || ''; }
+  } catch (e) {}
+}
 
 function connect() {
   if (rfb) { try { rfb.disconnect(); } catch (e) {} rfb = null; }
+  triedAuto = false;
   msgEl.textContent = '';
   document.getElementById('screen').innerHTML = '';
   setStatus('連線中…');
@@ -57,17 +65,25 @@ function connect() {
       msgEl.innerHTML = '連線中斷。<br>請確認這台電腦已安裝 VNC 伺服器、在線、而且防火牆允許。<br>按「重新連線」再試。';
     });
     rfb.addEventListener('credentialsrequired', () => {
+      if (autoPw && !triedAuto) {
+        triedAuto = true;
+        rfb.sendCredentials({ password: autoPw });
+        return;
+      }
       const pw = prompt('請輸入這台電腦的 VNC 密碼：');
       rfb.sendCredentials({ password: pw || '' });
     });
-    rfb.addEventListener('securityfailure', (e) => { setStatus('驗證失敗：' + (e.detail && e.detail.reason || ''), true); });
+    rfb.addEventListener('securityfailure', (e) => {
+      autoPw = '';
+      setStatus('驗證失敗：' + (e.detail && e.detail.reason || ''), true);
+    });
   } catch (e) { setStatus('無法建立連線：' + e.message, true); }
 }
 document.getElementById('viewonly').onchange = (e) => { if (rfb) rfb.viewOnly = e.target.checked; };
 document.getElementById('cad').onclick = () => { if (rfb) rfb.sendCtrlAltDel(); };
 document.getElementById('reconnect').onclick = connect;
 document.getElementById('close').onclick = () => window.close();
-connect();
+loadCred().then(connect);
 </script>
 </body>
 </html>
