@@ -30,12 +30,31 @@ if (-not $node) {
 if (-not $node) { Write-Host 'Node 安裝後仍找不到，請重開機或手動安裝 https://nodejs.org 後再試。' -ForegroundColor Red; exit 1 }
 Write-Host "Node.js：$node" -ForegroundColor Green
 
-# ---------- 2. 建立設定（第一次會印出管理密碼，請記下來）----------
-Write-Host "`n----- 以下是你的登入資訊（管理密碼只會出現這一次，請記下來）-----" -ForegroundColor Yellow
+# ---------- 2. 建立設定 ----------
 Push-Location $dir
-& $node 'server.js' --init
+& $node 'server.js' --init | Out-Null   # 確保 config 建好
 Pop-Location
-Write-Host "-----------------------------------------------------------------`n" -ForegroundColor Yellow
+
+# ---------- 2b. 設定管理密碼 ----------
+Write-Host "`n管理密碼要怎麼設?" -ForegroundColor Cyan
+Write-Host '  1) 自己輸入'
+Write-Host '  2) 自動產生亂數（可選長度）'
+Write-Host '  3) 保持目前的（第一次安裝會是系統亂數）'
+$choice = Read-Host '請選 1/2/3（直接 Enter = 2）'
+Push-Location $dir
+if ($choice -eq '1') {
+    $p1 = Read-Host '輸入新密碼（至少 5 個字）'
+    & $node 'server.js' --set-password $p1
+} elseif ($choice -eq '3') {
+    Write-Host '（沿用目前密碼。若忘了,可之後在看板「安裝說明」頁變更,或重跑此安裝選 1/2。）' -ForegroundColor Yellow
+} else {
+    $len = Read-Host '亂數長度 5 / 8 / 12 / 16 / 20（直接 Enter = 12）'
+    if ($len -notmatch '^\d+$') { $len = 12 }
+    Write-Host "`n----- 管理密碼（請記下來）-----" -ForegroundColor Yellow
+    & $node 'server.js' --set-password "random:$len"
+    Write-Host "------------------------------`n" -ForegroundColor Yellow
+}
+Pop-Location
 
 # ---------- 3. 防火牆 ----------
 if (-not (Get-NetFirewallRule -DisplayName 'PCWatch Server' -ErrorAction SilentlyContinue)) {

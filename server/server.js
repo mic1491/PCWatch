@@ -61,6 +61,29 @@ if (fs.existsSync(CFG_FILE)) {
   console.log('第一次啟動，已建立 data/config.json');
   console.log('管理密碼（只會顯示這一次，請記下來）：' + pw);
 }
+// 好讀的亂數密碼（去掉容易看錯的 0O1lI）
+function genPw(n) {
+  const cs = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s = ''; const b = crypto.randomBytes(n);
+  for (let i = 0; i < n; i++) s += cs[b[i] % cs.length];
+  return s;
+}
+// --set-password <密碼 | random:長度>：設定管理密碼後結束（給安裝用）
+{
+  const i = process.argv.indexOf('--set-password');
+  if (i >= 0) {
+    let pw = process.argv[i + 1] || '';
+    const m = /^random:(\d+)$/.exec(pw);
+    if (m) pw = genPw(Math.min(64, Math.max(4, parseInt(m[1], 10))));
+    if (pw.length < 4) { console.error('密碼太短（至少 4 個字）'); process.exit(1); }
+    const h = hashPw(pw);
+    config.adminSalt = h.salt; config.adminHash = h.hash; delete config.adminPassword;
+    saveConfig();
+    console.log('管理密碼已設定為：' + pw);
+    process.exit(0);
+  }
+}
+
 const PORT = Number(process.env.PORT || config.port || 8787);
 const HOLD_MS = 5000;          // 電腦端連線最多等幾毫秒（有指令就立刻回）
 const ONLINE_MS = 20000;       // 多久沒回報算離線
@@ -621,7 +644,7 @@ async function api(req, res, url) {
   if (p === '/api/password' && req.method === 'POST') {
     const b = await readJson(req);
     if (!checkPw(b.old, config.adminSalt, config.adminHash)) return send(res, 401, { error: '目前的密碼不對' });
-    if (!b.new || String(b.new).length < 6) return send(res, 400, { error: '新密碼至少 6 個字' });
+    if (!b.new || String(b.new).length < 5) return send(res, 400, { error: '新密碼至少 5 個字' });
     const h = hashPw(b.new);
     config.adminSalt = h.salt; config.adminHash = h.hash;
     saveConfig();

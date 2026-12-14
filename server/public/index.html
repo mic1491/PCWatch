@@ -919,10 +919,16 @@ async function loadSetup() {
   <div class="panel"><h3>變更管理密碼</h3>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
       <input type="password" id="pwOld" placeholder="目前的密碼" style="width:150px">
-      <input type="password" id="pwNew" placeholder="新密碼（至少 6 字）" style="width:170px">
+      <input type="text" id="pwNew" placeholder="新密碼（自己打，至少 5 字）" style="width:200px">
       <button class="pri" id="pwSave">變更</button><span class="muted" id="pwMsg"></span>
     </div>
-    <p class="muted">密碼以雜湊方式儲存，<code>config.json</code> 裡看不到明碼。變更後其他裝置要重新登入。</p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">
+      <span class="muted">或產生亂數密碼：</span>
+      <select id="pwLen"><option>5</option><option>8</option><option selected>12</option><option>16</option><option>20</option></select>
+      <button id="pwGen">產生</button>
+      <span class="muted">(產生後會填進上面新密碼欄，按「變更」才會套用)</span>
+    </div>
+    <p class="muted">新密碼可以自己打,或選長度產生亂數(去掉容易看錯的 0 O 1 l I)。密碼以雜湊方式儲存,<code>config.json</code> 裡看不到明碼。變更後其他裝置要重新登入。</p>
   </div>
   <div class="panel"><h3>線上更版</h3>
     <p style="margin-top:0"><b>學生電腦(自動)</b>：改好新版 <code>agent.ps1</code>／<code>tray.ps1</code> 放進伺服器的 <code>agent-dist</code> 資料夾,把 <code>agent-dist\\version.txt</code> 改成新版號(第一行版本、第二行日期)。這個檔是<b>唯一的版本來源</b>——看板和托盤顯示的版本、學生端自動更新,全都讀它。改完所有學生電腦下次回報就自動下載新版+新版本檔並重啟,幾分鐘內全部更新完。</p>
@@ -954,9 +960,17 @@ async function loadSetup() {
   const au = $('#agentUpd');
   if (au) au.textContent = st.agentOld ? `目前有 ${st.agentOld} 台在線電腦還不是最新版，會自動更新中。` : '所有在線電腦都已是最新版 agent。';
   $('#suDl').onclick = () => { location.href = '/api/setup/config?server=' + encodeURIComponent($('#suUrl').value); };
+  $('#pwGen').onclick = () => {
+    const n = +$('#pwLen').value;
+    const cs = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const a = new Uint32Array(n); crypto.getRandomValues(a);
+    $('#pwNew').value = [...a].map((x) => cs[x % cs.length]).join('');
+    $('#pwMsg').textContent = '已產生,記下來再按「變更」';
+  };
   $('#pwSave').onclick = async () => {
-    if (!$('#pwOld').value || !$('#pwNew').value) { $('#pwMsg').textContent = '請填兩欄'; return; }
-    try { await api('/api/password', { old: $('#pwOld').value, new: $('#pwNew').value }); $('#pwMsg').textContent = '已變更'; $('#pwOld').value = ''; $('#pwNew').value = ''; }
+    if (!$('#pwOld').value || !$('#pwNew').value) { $('#pwMsg').textContent = '請填目前密碼和新密碼'; return; }
+    if ($('#pwNew').value.length < 5) { $('#pwMsg').textContent = '新密碼至少 5 個字'; return; }
+    try { await api('/api/password', { old: $('#pwOld').value, new: $('#pwNew').value }); $('#pwMsg').textContent = '已變更，請用新密碼重新登入'; $('#pwOld').value = ''; $('#pwNew').value = ''; }
     catch (e) { $('#pwMsg').textContent = '失敗：' + e.message; }
   };
 }
