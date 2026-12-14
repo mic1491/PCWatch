@@ -72,7 +72,7 @@ try {
                 }
             }
         }
-        foreach ($doc in @('README.md', 'ROADMAP.md', 'TESTING.md', 'THIRD-PARTY.md', 'LICENSE')) {
+        foreach ($doc in @('README.md', 'ROADMAP.md', 'TESTING.md', 'THIRD-PARTY.md', 'LICENSE', '安裝步驟.txt')) {
             $srcDoc = Join-Path $root.FullName $doc
             if (Test-Path $srcDoc) { Copy-Item -Path $srcDoc -Destination (Join-Path $parentDir $doc) -Force }
         }
