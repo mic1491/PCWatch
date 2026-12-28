@@ -16,6 +16,7 @@ button.pri{background:var(--brand);border-color:var(--brand);color:#fff}
 button.danger{color:var(--bad);border-color:#f0c4c4}
 button.danger:hover{background:#fdf1f1}
 button:disabled{opacity:.45;cursor:default}
+button.mini{padding:1px 8px;border-radius:5px;font-size:.88em}
 input[type=text],input[type=password],input[type=search],select{border:1px solid var(--line);border-radius:7px;padding:5px 9px;background:#fff}
 header{display:flex;align-items:center;gap:18px;padding:10px 20px;background:#1d2330;color:#fff;position:sticky;top:0;z-index:5}
 header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.5px}
@@ -897,14 +898,20 @@ $('#evKind').onchange = loadEvents;
 async function loadSetup() {
   const s = await api('/api/setup');
   const st = window.__state || {};
-  const url = s.urls[0] || `http://伺服器IP:${s.port}`;
+  const fallback = `http://伺服器IP:${s.port}`;
+  const urlList = [];
+  if (s.connectedUrl) urlList.push(s.connectedUrl);
+  for (const u of (s.urls || [])) if (u !== s.connectedUrl) urlList.push(u);
+  if (!urlList.length) urlList.push(fallback);
+  const url = urlList[0];
+  const ghUrl = s.repo ? `https://github.com/${s.repo}` : '';
   $('#setupBox').innerHTML = `
-  <div class="panel"><h3>1. 準備安裝隨身碟（只要做一次）</h3>
-    <p>把伺服器上的 <code>agent</code> 資料夾複製到隨身碟或網路芳鄰，再下載下面這個設定檔，放進同一個 <code>agent</code> 資料夾裡。</p>
-    <p>伺服器網址：<select id="suUrl">${(s.urls.length ? s.urls : [url]).map((u) => `<option>${esc(u)}</option>`).join('')}</select>
-      <button class="pri" id="suDl">下載 設定.txt</button></p>
-    ${s.urls.length > 1 ? `<p class="muted">這台伺服器有多個 IP，請選學生電腦連得到的那一個（通常是學校內網那段）。</p>` : ''}
-    <p class="muted">設定.txt 裡有網址、金鑰與 VNC 密碼（雙擊 <code>安裝.bat</code> 時會一併自動安裝 UltraVNC 伺服器）。如果沒放設定檔，第一次雙擊安裝時會要你輸入，輸入完也會自動存成設定.txt。</p>
+  <div class="panel"><h3>1. 下載學生端安裝包</h3>
+    <p>在學生電腦用瀏覽器打開本頁網址，按下面的鈕下載安裝包 → 解壓縮 → 雙擊裡面的 <code>安裝.bat</code> 就好。壓縮檔裡已經幫你放好 <code>設定.txt</code>（網址、金鑰、VNC 密碼都填好了），不必手動拷貝 <code>agent</code> 資料夾、也不用自己打 IP。</p>
+    <p>伺服器網址：<select id="suUrl">${urlList.map((u, i) => `<option${i === 0 ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select>
+      <button class="pri" id="suZip">下載學生端安裝包（.zip）</button></p>
+    ${urlList.length > 1 ? `<p class="muted">預設已選「你現在連進來的這個位址」，通常就是對的。這台伺服器有多個 IP，若不對請改選學生電腦連得到的那段（通常是學校內網）。</p>` : `<p class="muted">預設帶的是你現在連進來的位址，學生電腦剛剛連得上，就是對的。</p>`}
+    <p class="muted">進階：只想自己拷貝 <code>agent</code> 資料夾的話，可改用 <button class="mini" id="suDl">只下載 設定.txt</button>（放進 <code>agent</code> 資料夾即可）。${ghUrl ? `　備用來源：<a href="${esc(ghUrl)}" target="_blank" rel="noopener">從 GitHub 下載</a>（repo 已公開，可直接下，但要自己把 設定.txt 放進 <code>agent</code> 資料夾；一般用上面的安裝包最省事）。` : ''}</p>
   </div>
   <div class="panel"><h3>2. 到每台學生電腦安裝（含 UltraVNC 自動安裝）</h3>
     <p>打開 <code>agent</code> 資料夾，<b>雙擊「安裝.bat」</b>，跳出「是否允許這個 App 變更你的裝置」時按<b>是</b>，它會自動安裝 PCWatch Agent、托盤圖示，並透過 <code>winget</code>（或同資料夾的 <code>UltraVNC*.exe</code>）自動靜默安裝與強化 UltraVNC 伺服器。看到綠色的「安裝完成」就好了。</p>
@@ -1007,6 +1014,7 @@ async function loadSetup() {
     try { await api('/api/update/settings', { autoUpdate: e.target.checked }); $('#updMsg').textContent = e.target.checked ? '已開啟 GitHub 自動更新' : '已關閉自動更新（仍可手動一鍵更新）'; }
     catch (err) { $('#updMsg').textContent = '失敗：' + err.message; }
   };
+  $('#suZip').onclick = () => { location.href = '/api/setup/package?server=' + encodeURIComponent($('#suUrl').value); };
   $('#suDl').onclick = () => { location.href = '/api/setup/config?server=' + encodeURIComponent($('#suUrl').value); };
   $('#pwGen').onclick = () => {
     const n = +$('#pwLen').value;

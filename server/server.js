@@ -445,6 +445,74 @@ function localUrls() {
   return out;
 }
 
+// ---------- 內建 ZIP 打包（store 法，純 Node 內建模組，給學生端安裝包用）----------
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n >>> 0;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? ((0xEDB88320 ^ (c >>> 1)) >>> 0) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < buf.length; i++) c = (c >>> 8) ^ CRC_TABLE[(c ^ buf[i]) & 0xFF];
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function zipStore(files) {
+  // files: [{ name, data(Buffer) }]，全部放在壓縮檔根目錄，不壓縮（store）
+  const DOSTIME = 0, DOSDATE = 0x5D9D; // 2026-12-29，避免 0 日期被某些工具嫌
+  const parts = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const nameBuf = Buffer.from(f.name, 'utf8');
+    const data = Buffer.isBuffer(f.data) ? f.data : Buffer.from(f.data);
+    const crc = crc32(data);
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6); lh.writeUInt16LE(0, 8);
+    lh.writeUInt16LE(DOSTIME, 10); lh.writeUInt16LE(DOSDATE, 12);
+    lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22);
+    lh.writeUInt16LE(nameBuf.length, 26); lh.writeUInt16LE(0, 28);
+    parts.push(lh, nameBuf, data);
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(20, 4); cd.writeUInt16LE(20, 6); cd.writeUInt16LE(0x0800, 8); cd.writeUInt16LE(0, 10);
+    cd.writeUInt16LE(DOSTIME, 12); cd.writeUInt16LE(DOSDATE, 14);
+    cd.writeUInt32LE(crc, 16); cd.writeUInt32LE(data.length, 20); cd.writeUInt32LE(data.length, 24);
+    cd.writeUInt16LE(nameBuf.length, 28); cd.writeUInt16LE(0, 30); cd.writeUInt16LE(0, 32);
+    cd.writeUInt16LE(0, 34); cd.writeUInt16LE(0, 36); cd.writeUInt32LE(0, 38); cd.writeUInt32LE(offset, 42);
+    central.push(cd, nameBuf);
+    offset += lh.length + nameBuf.length + data.length;
+  }
+  const centralBuf = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4); eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(files.length, 8); eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12); eocd.writeUInt32LE(offset, 16); eocd.writeUInt16LE(0, 20);
+  return Buffer.concat([...parts, centralBuf, eocd]);
+}
+// 依「瀏覽器實際連進來的位址」決定伺服器網址（多網卡時最可靠），其次才用網卡清單
+function pickServerUrl(req, override) {
+  // 去掉換行與控制字元，避免寫進 設定.txt 時被注入多餘的行
+  const clean = (u) => str(u, 200).replace(/[\x00-\x1F\x7F]/g, '').trim();
+  const sc = global.__scheme || 'http';
+  if (override) return clean(override);
+  const host = req && req.headers && req.headers.host;
+  if (host) return clean(`${sc}://${host}`);
+  return localUrls()[0] || `http://127.0.0.1:${PORT}`;
+}
+// 產生 設定.txt 內容（含 BOM、CRLF）
+function buildConfigTxt(serverUrl, opts) {
+  opts = opts || {};
+  let body = '\uFEFF' + `server=${str(serverUrl, 200)}\r\nkey=${config.agentKey}\r\n`;
+  if (config.vncPassword && !opts.novnc) body += `vncpass=${config.vncPassword}\r\n`;
+  if ((global.__scheme === 'https') && config.pin) body += `pin=${config.pin}\r\n`;
+  return body;
+}
+
 async function api(req, res, url) {
   const p = url.pathname;
   if (p === '/api/agent/sync' && req.method === 'POST') return agentSync(req, res);
@@ -737,7 +805,7 @@ async function api(req, res, url) {
     saveConfig();
     return send(res, 200, { ok: true, autoUpdate: config.autoUpdate });
   }
-  if (p === '/api/setup') return send(res, 200, { agentKey: config.agentKey, urls: localUrls(), port: PORT, scheme: global.__scheme || 'http', vncPassword: config.vncPassword || '', vncPort: VNC_PORT });
+  if (p === '/api/setup') return send(res, 200, { agentKey: config.agentKey, urls: localUrls(), connectedUrl: pickServerUrl(req), repo: GITHUB_REPO, port: PORT, scheme: global.__scheme || 'http', vncPassword: config.vncPassword || '', vncPort: VNC_PORT });
   if (p === '/api/vnc-cred' && req.method === 'GET') return send(res, 200, { password: config.vncPassword || '' });
   if (p === '/api/vnc-password' && req.method === 'POST') {
     const b = await readJson(req);
@@ -749,13 +817,28 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true, password: pw });
   }
   if (p === '/api/setup/config') {
-    const u = url.searchParams.get('server') || localUrls()[0] || `http://127.0.0.1:${PORT}`;
-    let body = '\uFEFF' + `server=${str(u, 200)}\r\nkey=${config.agentKey}\r\n`;
-    if (config.vncPassword && url.searchParams.get('novnc') !== '1') body += `vncpass=${config.vncPassword}\r\n`;
-    if ((global.__scheme === 'https') && config.pin) body += `pin=${config.pin}\r\n`;
+    const u = pickServerUrl(req, url.searchParams.get('server'));
+    const body = buildConfigTxt(u, { novnc: url.searchParams.get('novnc') === '1' });
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
       'Content-Disposition': "attachment; filename=\"config.txt\"; filename*=UTF-8''" + encodeURIComponent('設定.txt') });
     return res.end(body);
+  }
+  if (p === '/api/setup/package') {
+    const u = pickServerUrl(req, url.searchParams.get('server'));
+    const dir = path.join(__dirname, 'agent-dist');
+    const names = ['agent.ps1', 'tray.ps1', 'install.ps1', '安裝.bat', 'uninstall.ps1', '移除.bat', 'version.txt'];
+    const files = [];
+    for (const n of names) {
+      const fp = path.join(dir, n);
+      try { if (fs.existsSync(fp)) files.push({ name: n, data: fs.readFileSync(fp) }); } catch {}
+    }
+    files.push({ name: '設定.txt', data: Buffer.from(buildConfigTxt(u, { novnc: url.searchParams.get('novnc') === '1' }), 'utf8') });
+    let zip;
+    try { zip = zipStore(files); } catch (e) { return send(res, 500, { error: '打包失敗：' + e.message }); }
+    res.writeHead(200, { 'Content-Type': 'application/zip', 'Cache-Control': 'no-store',
+      'Content-Length': zip.length,
+      'Content-Disposition': "attachment; filename=\"PCWatch-student.zip\"; filename*=UTF-8''" + encodeURIComponent('PCWatch學生端.zip') });
+    return res.end(zip);
   }
   send(res, 404, { error: 'not found' });
 }
