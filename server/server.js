@@ -421,13 +421,25 @@ async function login(req, res) {
 }
 
 // ---------- 看板 API ----------
+// 這台的所有 IP：伺服器看到的 + 電腦自己的（NAT 後面或有兩張網卡時會不一樣）
+function ipList(seen, own) {
+  own = [...new Set(own)].filter((x) => /^\d+(\.\d+){3}$/.test(x) && !/^(127|169\.254)\./.test(x) && x !== '0.0.0.0');
+  const nat = !!seen && !own.includes(seen);
+  const priv = (x) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(x);
+  const tag = (x) => (/^127\./.test(x) ? '本機' : nat ? (x === seen ? '外網' : '內網') : priv(x) ? '內網' : '外網');
+  return [...(seen ? [seen] : []), ...own.filter((x) => x !== seen)].slice(0, 4).map((x) => ({ t: tag(x), ip: x }));
+}
 function summary(m, now) {
   const L = live.get(m.id) || {};
   const s = L.stat || {};
   const inv = m.inv || {};
-  const nic = (inv.nics || []).find((n) => n.ip) || (inv.nics || [])[0] || {};
+  const nics = (Array.isArray(inv.nics) ? inv.nics : []).filter((n) => n && typeof n === 'object');
+  const nic = nics.find((n) => n.ip) || nics[0] || {};
+  const seen = L.ip || m.lastIp || '';
+  const own = [str(s.lan, 40), ...nics.filter((n) => !n.status || /^up$/i.test(n.status)).flatMap((n) => String(n.ip || '').split(/[\s,;]+/))].filter(Boolean);
   return {
     id: m.id, name: m.name, label: m.label || '', group: m.group || '',
+    ips: ipList(seen, own),
     online: now - (m.lastSeen || 0) < ONLINE_MS, lastSeen: m.lastSeen || 0,
     ip: L.ip || m.lastIp || '', mac: nic.mac || '', user: s.user || '',
     cpu: s.cpu, mem: s.memTotal ? Math.round((s.memUsed / s.memTotal) * 100) : null,

@@ -109,6 +109,8 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .pc .alert{position:absolute;top:-7px;right:-8px;min-width:20px;height:20px;padding:0 5px;border:2px solid #fff;border-radius:999px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;line-height:16px;text-align:center}
 .group-h{font-weight:800;color:var(--ink);margin:22px 0 11px;font-size:17px;letter-spacing:-.3px;display:flex;align-items:center;gap:9px}
 .group-h::before{content:"";width:5px;height:18px;border-radius:3px;background:linear-gradient(#6067ee,#4f46e5)}
+.ipl{display:block;font-variant-numeric:tabular-nums}
+.ipl i{display:inline-block;font-style:normal;font-size:10.5px;font-weight:700;color:var(--brand2);background:var(--brandsoft);border-radius:5px;padding:0 5px;margin-right:6px;line-height:16px}
 .gcount{font-size:12.5px;font-weight:600;color:var(--sub)}
 .vsw{display:flex;background:#e2e5ee;border-radius:12px;padding:3px}
 .vsw button{border:0;background:transparent;color:var(--sub);padding:5px 12px;border-radius:9px;font-size:13.5px;white-space:nowrap}
@@ -519,14 +521,18 @@ $('#groups').onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) {
 function visible() {
   const q = $('#q').value.trim().toLowerCase();
   return machines.filter((m) => (!group || m.group === group) && (!$('#onlyOnline').checked || m.online) &&
-    (!q || [m.name, m.label, m.ip, m.mac, m.user, m.group].join(' ').toLowerCase().includes(q)));
+    (!q || [m.name, m.label, m.ip, ...(m.ips || []).map((x) => x.ip), m.mac, m.user, m.group].join(' ').toLowerCase().includes(q)));
 }
+// 只有一個 IP 就照舊顯示；內外網不同時分開標示
+const multiIp = (m) => (m.ips || []).length > 1;
+const ipTags = (m) => m.ips.map((x) => `<span class="ipl"><i>${esc(x.t)}</i>${esc(x.ip)}</span>`).join('');
+const ipPlain = (m) => (multiIp(m) ? m.ips.map((x) => `${x.t} ${x.ip}`).join(' · ') : m.ip);
 function card(m) {
   const cpu = m.cpu ?? 0, mem = m.mem ?? 0;
   return `<div class="pc ${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}">
     <div class="top"><span class="pcic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg><span class="dot ${m.online ? 'on' : ''}"></span>${m.alerts ? `<span class="alert" title="${m.alerts} 則待處理警示">${m.alerts}</span>` : ''}</span><span class="nm" title="${esc(m.name)}">${esc(m.label || m.name)}</span><input type="checkbox" title="勾選後可一次對多台下指令" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></div>
     <div class="meta">${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : '離線 · ' + ago(m.lastSeen)}</div>
-    <div class="meta">${esc(m.ip)}${m.label ? ' · ' + esc(m.name) : ''}</div>
+    ${multiIp(m) ? `${m.label ? `<div class="meta">${esc(m.name)}</div>` : ''}<div class="meta ips">${ipTags(m)}</div>` : `<div class="meta">${esc(m.ip)}${m.label ? ' · ' + esc(m.name) : ''}</div>`}
     ${m.online ? `<div class="fg" title="${esc(m.fg)}"><i class="win"></i>${m.fg ? esc(m.fg) : '<span class="muted">—</span>'}${m.idle != null && m.idle >= 300 ? ` <span class="idle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</div>
     <div class="bars"><div class="bar">CPU ${cpu}%<i><b class="${cpu > 85 ? 'hi' : ''}" style="width:${cpu}%"></b></i></div><div class="bar">記憶體 ${mem}%<i><b class="${mem > 90 ? 'hi' : ''}" style="width:${mem}%"></b></i></div></div>
     <div class="net">↓ ${fmtB(m.rx)}　↑ ${fmtB(m.tx)}</div>` : ''}
@@ -541,12 +547,12 @@ function row(m) {
     <td class="ck"><input type="checkbox" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></td>
     <td class="ln" title="${esc(m.name)}"><span class="dot ${m.online ? 'on' : ''}"></span><b>${esc(m.label || m.name)}</b>${m.alerts ? ` <span class="tag kill">⚠ ${m.alerts}</span>` : ''}</td>
     <td>${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : '離線 · ' + ago(m.lastSeen)}</td>
-    <td class="h1">${esc(m.ip)}</td>
+    <td class="h1 ips" title="${esc(ipPlain(m))}">${multiIp(m) ? ipTags(m) : esc(m.ip)}</td>
     <td class="lf h1" title="${esc(m.fg)}">${m.online ? esc(m.fg || '—') : ''}${idle ? ` <span class="lidle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</td>
     <td>${pct(cpu, 85)}</td><td class="h2">${pct(mem, 90)}</td>
     <td class="num h1">${m.online ? `↓ ${fmtB(m.rx)}  ↑ ${fmtB(m.tx)}` : ''}</td></tr>`;
 }
-const LIST_HEAD = '<table class="plist"><colgroup><col style="width:42px"><col style="width:18%"><col style="width:12%"><col class="h1" style="width:118px"><col class="h1"><col style="width:112px"><col class="h2" style="width:112px"><col class="h1" style="width:192px"></colgroup><thead><tr><th></th><th>電腦</th><th>使用者</th><th class="h1">IP</th><th class="h1">目前視窗</th><th>CPU</th><th class="h2">記憶體</th><th class="num h1">流量</th></tr></thead><tbody>';
+const LIST_HEAD = '<table class="plist"><colgroup><col style="width:42px"><col style="width:18%"><col style="width:12%"><col class="h1" style="width:158px"><col class="h1"><col style="width:112px"><col class="h2" style="width:112px"><col class="h1" style="width:192px"></colgroup><thead><tr><th></th><th>電腦</th><th>使用者</th><th class="h1">IP</th><th class="h1">目前視窗</th><th>CPU</th><th class="h2">記憶體</th><th class="num h1">流量</th></tr></thead><tbody>';
 function groupHead(g) {
   const ms = visible().filter((m) => m.group === g);
   return `<div class="group-h">${esc(g || '未分組')}<span class="gcount">在線 ${ms.filter((m) => m.online).length}／${ms.length}</span><button class="mini" data-gsel="${esc(g)}">${ms.every((m) => selected.has(m.id)) ? '取消選取' : '選取整組'}</button></div>`;
@@ -658,7 +664,7 @@ function renderDrawer() {
   const d = curData, s = d.summary, m = d.machine, inv = m.inv || {}, st = d.live.stat || {};
   $('#dName').textContent = s.label || s.name;
   $('#dDot').className = 'dot ' + (s.online ? 'on' : '');
-  $('#dSub').textContent = `${s.online ? '在線' : '離線（最後回報 ' + ago(s.lastSeen) + '）'} · ${s.ip} · ${s.user || '沒有人登入'}`;
+  $('#dSub').textContent = `${s.online ? '在線' : '離線（最後回報 ' + ago(s.lastSeen) + '）'} · ${ipPlain(s)} · ${s.user || '沒有人登入'}`;
   if (tab === 'info') renderInfo(d, s, m, inv, st);
   if (tab === 'screen') renderScreen();
   if (tab === 'procs') renderProcs();

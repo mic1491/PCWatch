@@ -181,6 +181,15 @@ function Get-Inventory {
 }
 
 # ---------- 即時狀態：CPU、記憶體、登入者 ----------
+# 連到伺服器時實際使用的本機 IP（UDP Connect 只查路由，不會送出封包）
+function Get-LanIp {
+    $u = $null
+    try {
+        $u = New-Object Net.Sockets.UdpClient([Net.Sockets.AddressFamily]::InterNetwork)
+        $u.Connect(([Uri]$Server).DnsSafeHost, 9)
+        return $u.Client.LocalEndPoint.Address.ToString()
+    } catch { return '' } finally { if ($u) { $u.Close() } }
+}
 function Get-Stat {
     $os = Get-CimInstance Win32_OperatingSystem
     $load = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
@@ -191,6 +200,7 @@ function Get-Stat {
         memTotal = [math]::Round($os.TotalVisibleMemorySize / 1024)
         memUsed  = [math]::Round(($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) / 1024)
         user     = $user
+        lan      = Get-LanIp
         uptimeH  = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 1)
     }
 }
