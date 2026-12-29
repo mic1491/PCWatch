@@ -14,6 +14,8 @@ const { spawn } = require('child_process');
 const DATA = path.join(__dirname, 'data');
 const PKG_DIR = path.join(DATA, 'packages');
 fs.mkdirSync(PKG_DIR, { recursive: true });
+const VNC_DIR = path.join(DATA, 'vnc');
+fs.mkdirSync(VNC_DIR, { recursive: true });
 // 電腦端程式的最新版（放在 agent-dist/，agent 會自動更新到這個版本）
 const AGENT_DIST = path.join(__dirname, 'agent-dist');
 // version.txt 是唯一的版本來源：第一行是版本號，第二行是發行日期
@@ -504,6 +506,13 @@ function pickServerUrl(req, override) {
   if (host) return clean(`${sc}://${host}`);
   return localUrls()[0] || `http://127.0.0.1:${PORT}`;
 }
+// 找出伺服器端備妥的 UltraVNC 安裝檔（放進學生安裝包供離線安裝）
+function vncInstaller() {
+  try {
+    const f = fs.readdirSync(VNC_DIR).filter((n) => /^UltraVNC.*\.exe$/i.test(n)).sort()[0];
+    return f ? path.join(VNC_DIR, f) : null;
+  } catch { return null; }
+}
 // 產生 設定.txt 內容（含 BOM、CRLF）
 function buildConfigTxt(serverUrl, opts) {
   opts = opts || {};
@@ -805,7 +814,11 @@ async function api(req, res, url) {
     saveConfig();
     return send(res, 200, { ok: true, autoUpdate: config.autoUpdate });
   }
-  if (p === '/api/setup') return send(res, 200, { agentKey: config.agentKey, urls: localUrls(), connectedUrl: pickServerUrl(req), repo: GITHUB_REPO, port: PORT, scheme: global.__scheme || 'http', vncPassword: config.vncPassword || '', vncPort: VNC_PORT });
+  if (p === '/api/setup') {
+    const vi = vncInstaller();
+    let vsize = 0; if (vi) { try { vsize = fs.statSync(vi).size; } catch {} }
+    return send(res, 200, { agentKey: config.agentKey, urls: localUrls(), connectedUrl: pickServerUrl(req), repo: GITHUB_REPO, port: PORT, scheme: global.__scheme || 'http', vncPassword: config.vncPassword || '', vncPort: VNC_PORT, vncBundled: !!vi, vncSize: vsize });
+  }
   if (p === '/api/vnc-cred' && req.method === 'GET') return send(res, 200, { password: config.vncPassword || '' });
   if (p === '/api/vnc-password' && req.method === 'POST') {
     const b = await readJson(req);
@@ -815,6 +828,25 @@ async function api(req, res, url) {
     config.vncPassword = pw;
     saveConfig();
     return send(res, 200, { ok: true, password: pw });
+  }
+  if (p === '/api/setup/vnc-upload' && req.method === 'POST') {
+    const fname = str(url.searchParams.get('name'), 120).trim();
+    if (!/\.exe$/i.test(fname)) return send(res, 400, { error: '只接受 UltraVNC 的 .exe 安裝檔' });
+    try { for (const n of fs.readdirSync(VNC_DIR)) fs.unlinkSync(path.join(VNC_DIR, n)); } catch {}
+    const fp = path.join(VNC_DIR, 'UltraVNC_setup.exe');
+    let size = 0, bad = false;
+    const ws = fs.createWriteStream(fp);
+    await new Promise((resolve) => {
+      req.on('data', (c) => { size += c.length; if (size > MAX_PKG) { bad = true; req.destroy(); ws.destroy(); } else ws.write(c); });
+      req.on('end', () => ws.end(resolve));
+      req.on('error', () => { bad = true; try { ws.destroy(); } catch {} resolve(); });
+    });
+    if (bad || !size) { try { fs.unlinkSync(fp); } catch {} return send(res, 400, { error: bad ? `檔案太大（上限 ${Math.round(MAX_PKG / 1048576)}MB）` : '檔案是空的' }); }
+    return send(res, 200, { ok: true, size });
+  }
+  if (p === '/api/setup/vnc-clear' && req.method === 'POST') {
+    try { for (const n of fs.readdirSync(VNC_DIR)) fs.unlinkSync(path.join(VNC_DIR, n)); } catch {}
+    return send(res, 200, { ok: true });
   }
   if (p === '/api/setup/config') {
     const u = pickServerUrl(req, url.searchParams.get('server'));
@@ -833,6 +865,11 @@ async function api(req, res, url) {
       try { if (fs.existsSync(fp)) files.push({ name: n, data: fs.readFileSync(fp) }); } catch {}
     }
     files.push({ name: '設定.txt', data: Buffer.from(buildConfigTxt(u, { novnc: url.searchParams.get('novnc') === '1' }), 'utf8') });
+    // 若伺服器已備妥 UltraVNC 安裝檔，一起包進去，讓學生端離線安裝（不走 winget）
+    const vi = vncInstaller();
+    if (vi && url.searchParams.get('novnc') !== '1') {
+      try { files.push({ name: path.basename(vi), data: fs.readFileSync(vi) }); } catch {}
+    }
     let zip;
     try { zip = zipStore(files); } catch (e) { return send(res, 500, { error: '打包失敗：' + e.message }); }
     res.writeHead(200, { 'Content-Type': 'application/zip', 'Cache-Control': 'no-store',
