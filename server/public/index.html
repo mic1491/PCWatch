@@ -1071,8 +1071,7 @@ async function loadSetup() {
     <p class="muted" style="margin-top:10px;line-height:1.9">🔁 <b>跨網段／NAT 的電腦（遠端控制連不到時看這裡）</b>：若學生電腦和伺服器<b>不在同一個網段</b>（例如在 NAT／不同路由器後面），點「遠端控制」會自動改走<b>反向連線</b>，這需要<b>伺服器</b>對外開放 <code>8788</code> 埠：
       <br>・用安裝檔，或重新執行 <code>setup-server.ps1</code>／<code>install-server.ps1</code>，會自動開這個埠。
       <br>・之後每次用看板「線上更版」也會<b>自動確認開啟</b>，不用再手動處理。
-      <br>・若你是第一次用到、現在還沒開，可在<b>伺服器</b>用「系統管理員」身分開啟 PowerShell，貼上這行執行一次：
-      <br><code style="display:inline-block;margin-top:4px;padding:6px 10px;background:rgba(0,0,0,.05);border-radius:8px;user-select:all">New-NetFirewallRule -DisplayName 'PCWatch Reverse VNC' -Direction Inbound -Protocol TCP -LocalPort 8788 -Action Allow -Profile Any</code>
+      <br>・若你是第一次用到、現在還沒開：在<b>伺服器</b>雙擊 <code>server\\開啟反向連線埠.bat</code>，它會自動用系統管理員權限把這個埠開好（免打指令）。
       <br>（學生電腦端不用改，只要連得到伺服器就行。）</p>
   </div>
   <div class="panel"><h3>連線加密（HTTPS）</h3>
