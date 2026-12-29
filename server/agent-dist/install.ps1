@@ -102,7 +102,9 @@ function ConvertTo-VncPassHex([string]$plain) {
     $des.Key = [byte[]](0xE8, 0x4A, 0xD6, 0x60, 0xC4, 0x72, 0x1A, 0xE0)
     $enc = $des.CreateEncryptor().TransformFinalBlock($buf, 0, 8)
     $des.Dispose()
-    return (([BitConverter]::ToString($enc) -replace '-', '') + '00')
+    # 最後一個位元組是檢查碼（前 8 個位元組相加取低 8 位），不對的話 Windows 會當成沒有密碼
+    $sum = 0; foreach ($x in $enc) { $sum = ($sum + $x) -band 0xFF }
+    return (([BitConverter]::ToString($enc) -replace '-', '') + $sum.ToString('X2'))
 }
 function Find-WinVnc {
     foreach ($p in @("$env:ProgramFiles\uvnc bvba\UltraVNC\winvnc.exe", "${env:ProgramFiles(x86)}\uvnc bvba\UltraVNC\winvnc.exe")) {
@@ -171,8 +173,11 @@ if (-not $SkipVnc -and $VncPass) {
         # 寫入 ultravnc.ini（自動加密密碼、隱藏工作列圖示、固定 5900 埠）
         Stop-Service $svc -ErrorAction SilentlyContinue
         $hexPw = ConvertTo-VncPassHex $VncPass
-        $ini = "[ultravnc]`r`npasswd=$hexPw`r`n[admin]`r`nDisableTrayIcon=1`r`nPortNumber=5900`r`nAutoPortSelect=0`r`n"
+        $ini = "[ultravnc]`r`npasswd=$hexPw`r`n[admin]`r`nDisableTrayIcon=1`r`nAllowLoopback=1`r`nPortNumber=5900`r`nAutoPortSelect=0`r`n"
         Set-Content -Path (Join-Path $vncDir 'ultravnc.ini') -Value $ini -Encoding ASCII
+        # UltraVNC 1.8 起以服務執行時只讀 ProgramData 這份；沒有的話它會自己從安裝資料夾複製過去
+        $shared = Join-Path $env:ProgramData 'UltraVNC\ultravnc.ini'
+        if (Test-Path $shared) { Set-Content -Path $shared -Value $ini -Encoding ASCII }
 
         # 防火牆放行 5900
         if (-not (Get-NetFirewallRule -DisplayName 'PCWatch VNC' -ErrorAction SilentlyContinue)) {

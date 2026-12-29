@@ -16,11 +16,6 @@ if (-not (Get-NetFirewallRule -DisplayName 'PCWatch Server' -ErrorAction Silentl
     New-NetFirewallRule -DisplayName 'PCWatch Server' -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow -Profile Any | Out-Null
 }
 
-$rport = if ($cfg.vncReversePort) { [int]$cfg.vncReversePort } else { 8788 }
-if (-not (Get-NetFirewallRule -DisplayName 'PCWatch Reverse VNC' -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule -DisplayName 'PCWatch Reverse VNC' -Direction Inbound -Protocol TCP -LocalPort $rport -Action Allow -Profile Any | Out-Null
-}
-
 # ---------- HTTPS：產生自簽憑證 ----------
 if ($Https) {
     $ips = @(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | ForEach-Object { $_.IPAddress })

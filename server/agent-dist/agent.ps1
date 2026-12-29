@@ -550,7 +550,7 @@ function Send-Msg($text) {
     return 'msg'
 }
 
-# ---------- 反向連線（跨 NAT）用 ----------
+# ---------- 找 UltraVNC ----------
 function Find-WinVnc {
     foreach ($p in @(
         'C:\Program Files\uvnc bvba\UltraVNC\winvnc.exe',
@@ -567,14 +567,67 @@ function Find-WinVnc {
     } catch {}
     return $null
 }
-function Get-ServerHost {
-    $u = $Server -replace '^[a-zA-Z]+://', ''
-    $u = ($u -split '/')[0]
-    $u = ($u -split ':')[0]
-    return $u
+# ---------- 遠端控制中繼（跨 NAT）：agent 主動連回伺服器，轉接本機 UltraVNC ----------
+$script:relays = @()
+function Connect-Tcp([string]$h, [int]$p, [int]$ms) {
+    $t = New-Object Net.Sockets.TcpClient
+    try {
+        $ar = $t.BeginConnect($h, $p, $null, $null)
+        if (-not $ar.AsyncWaitHandle.WaitOne($ms)) { throw '連線逾時' }
+        $t.EndConnect($ar); $t.NoDelay = $true
+        return $t
+    } catch { $t.Close(); throw }
+}
+function Start-VncRelay([string]$token, [int]$vncPort) {
+    $vnc = $null; $srv = $null
+    try {
+        try { $vnc = Connect-Tcp '127.0.0.1' $vncPort 3000 }
+        catch { throw "這台電腦的 UltraVNC 沒有在 $vncPort 埠回應（服務沒跑或沒裝）" }
+        $u = [Uri]$Server
+        try { $srv = Connect-Tcp $u.DnsSafeHost $u.Port 5000 }
+        catch { throw "連不到伺服器 $($u.Host):$($u.Port)" }
+        $st = $srv.GetStream()
+        if ($u.Scheme -eq 'https') {
+            $ssl = New-Object Net.Security.SslStream($st, $false, [Net.Security.RemoteCertificateValidationCallback]{ $true })
+            $ssl.AuthenticateAsClient($u.DnsSafeHost, $null, [Security.Authentication.SslProtocols]::Tls12, $false)
+            if ($Pin) {
+                $sha = [Security.Cryptography.SHA256]::Create().ComputeHash($ssl.RemoteCertificate.GetRawCertData())
+                if (([BitConverter]::ToString($sha) -replace '-', '') -ne $Pin) { throw '伺服器憑證不符' }
+            }
+            $st = $ssl
+        }
+        $req = "GET /api/agent/vnc-relay?id=$([Uri]::EscapeDataString($id))&token=$token HTTP/1.1`r`nHost: $($u.Authority)`r`nConnection: Upgrade`r`nUpgrade: pcwatch-vnc`r`nX-Agent-Key: $Key`r`n`r`n"
+        $b = [Text.Encoding]::ASCII.GetBytes($req)
+        $st.Write($b, 0, $b.Length); $st.Flush()
+        # 一次讀一個位元組，才不會吃掉標頭後面的 VNC 資料
+        $srv.ReceiveTimeout = 8000
+        $hd = New-Object Text.StringBuilder
+        while (-not $hd.ToString().EndsWith("`r`n`r`n")) {
+            $x = $st.ReadByte()
+            if ($x -lt 0 -or $hd.Length -gt 4096) { throw '伺服器沒有接受中繼連線' }
+            [void]$hd.Append([char]$x)
+        }
+        if ($hd.ToString() -notmatch '^HTTP/1\.1 101') { throw "伺服器拒絕中繼：$(($hd.ToString() -split "`r`n")[0])" }
+        $srv.ReceiveTimeout = 0
+        $vs = $vnc.GetStream()
+        # 兩個方向各一個 .NET 背景工作，不會卡住主迴圈
+        $script:relays += @{ vnc = $vnc; srv = $srv; st = $st; up = $vs.CopyToAsync($st, 65536); down = $st.CopyToAsync($vs, 65536) }
+    } catch {
+        if ($vnc) { $vnc.Close() }
+        if ($srv) { $srv.Close() }
+        throw
+    }
+}
+function Clear-VncRelays {
+    $script:relays = @(foreach ($r in $script:relays) {
+        if ($r.up.IsCompleted -or $r.down.IsCompleted) {
+            try { $r.st.Dispose() } catch {}
+            $r.srv.Close(); $r.vnc.Close()
+        } else { $r }
+    })
 }
 
-# ---------- UltraVNC 看門狗 + 隱藏托盤 ----------
+# ---------- UltraVNC 看門狗 + 設定同步 ----------
 function Ensure-UvncService {
     try {
         $svc = Get-Service -Name 'uvnc_service' -ErrorAction SilentlyContinue
@@ -584,30 +637,62 @@ function Ensure-UvncService {
         }
     } catch {}
 }
-function Ensure-UvncTrayHidden {
+# UltraVNC 1.8 起以服務執行時只讀 C:\ProgramData\UltraVNC\ultravnc.ini；
+# 舊版讀安裝資料夾。PCWatch 的密碼寫在安裝資料夾那份，這裡同步過去。
+function Set-IniValue([string]$text, [string]$section, [string]$key, [string]$value) {
+    $out = New-Object Collections.Generic.List[string]
+    $in = $false; $done = $false
+    foreach ($line in ($text.TrimEnd() -split "`r?`n")) {
+        if ($line -match '^\s*\[(.+?)\]\s*$') {
+            if ($in -and -not $done) { $out.Add("$key=$value"); $done = $true }
+            $in = ($matches[1] -eq $section)
+        } elseif ($in -and $line -match ('^\s*' + [regex]::Escape($key) + '\s*=')) {
+            if (-not $done) { $out.Add("$key=$value"); $done = $true }
+            continue
+        }
+        $out.Add($line)
+    }
+    if (-not $done) { if (-not $in) { $out.Add("[$section]") }; $out.Add("$key=$value") }
+    return (($out -join "`r`n") + "`r`n")
+}
+function Ensure-UvncConfig {
     try {
         $w = Find-WinVnc; if (-not $w) { return }
-        $ini = Join-Path (Split-Path $w) 'ultravnc.ini'
-        if (-not (Test-Path $ini)) { return }
-        $c = Get-Content -Path $ini -Raw -ErrorAction Stop
-        if ($c -match '(?im)^\s*DisableTrayIcon\s*=\s*1\s*$') { return }  # 已隱藏，不動
-        if ($c -match '(?im)^\s*DisableTrayIcon\s*=') {
-            $c = $c -replace '(?im)^(\s*DisableTrayIcon\s*=).*$', '${1}1'
-        } elseif ($c -match '(?im)\[admin\]') {
-            $c = $c -replace '(?im)(\[admin\])', "`$1`r`nDisableTrayIcon=1"
-        } else {
-            $c = $c.TrimEnd() + "`r`n[admin]`r`nDisableTrayIcon=1`r`n"
+        $enc = [Text.Encoding]::Default
+        $local = Join-Path (Split-Path $w) 'ultravnc.ini'
+        $shared = Join-Path $env:ProgramData 'UltraVNC\ultravnc.ini'
+        $pw = ''
+        if ((Test-Path $local) -and ([IO.File]::ReadAllText($local, $enc) -match '(?im)^\s*passwd\s*=\s*([0-9A-F]{18})\s*$')) {
+            # 舊版 PCWatch 的檢查碼固定寫 00，Windows 會當成沒有密碼；這裡用正確的檢查碼重寫
+            $hex = $matches[1].Substring(0, 16).ToUpper(); $sum = 0
+            for ($i = 0; $i -lt 16; $i += 2) { $sum = ($sum + [Convert]::ToInt32($hex.Substring($i, 2), 16)) -band 0xFF }
+            $pw = $hex + $sum.ToString('X2')
         }
-        # 停服務→寫 ini→起服務，讓托盤圖示消失
-        try { Stop-Service -Name 'uvnc_service' -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 800 } catch {}
-        foreach ($pr in @(Get-Process -Name 'winvnc' -ErrorAction SilentlyContinue)) { try { $pr.Kill() } catch {} }
+        $todo = @{}
+        foreach ($f in @($local, $shared)) {
+            if (-not (Test-Path $f)) { continue }
+            $old = [IO.File]::ReadAllText($f, $enc)
+            $new = $old
+            $want = @(@('admin', 'DisableTrayIcon', '1'), @('admin', 'AllowLoopback', '1'), @('admin', 'Secure', '0'))
+            if ($pw) { $want += ,@('ultravnc', 'passwd', $pw) }
+            foreach ($k in $want) {
+                $cur = Set-IniValue $new $k[0] $k[1] $k[2]
+                if (($cur -replace '\s', '') -ne ($new -replace '\s', '')) { $new = $cur }
+            }
+            if ($new -ne $old) { $todo[$f] = $new }
+        }
+        if (-not $todo.Count) { return }
+        Stop-Service -Name 'uvnc_service' -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 800
+        Get-Process -Name 'winvnc' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 300
-        for ($i = 0; $i -lt 5; $i++) {
-            try { [IO.File]::WriteAllText($ini, $c, [Text.Encoding]::ASCII); break } catch { Start-Sleep -Milliseconds 400 }
+        foreach ($f in $todo.Keys) {
+            for ($i = 0; $i -lt 5; $i++) {
+                try { [IO.File]::WriteAllText($f, $todo[$f], $enc); Write-Log "已更新 UltraVNC 設定：$f"; break } catch { Start-Sleep -Milliseconds 400 }
+            }
         }
-        Start-Service -Name 'uvnc_service' -ErrorAction SilentlyContinue
-        Write-Log '已設定 DisableTrayIcon=1 並重啟 uvnc_service（隱藏 UltraVNC 托盤圖示）'
-    } catch { Write-Log "隱藏 UltraVNC 托盤圖示失敗：$($_.Exception.Message)" }
+    } catch { Write-Log "更新 UltraVNC 設定失敗：$($_.Exception.Message)" }
+    finally { Start-Service -Name 'uvnc_service' -ErrorAction SilentlyContinue }
 }
 
 # ---------- 執行遠端指令 ----------
@@ -654,15 +739,9 @@ function Invoke-Command2($c) {
             }
             'inventory' { $script:needInv = $true; $out = '下次回報會附上最新盤點' }
             'screenshot' { $kb = Get-Screenshot $c.cid; $out = "已擷取畫面（${kb} KB）" }
-            'vncreverse' {
-                $w = Find-WinVnc
-                if (-not $w) { $ok = $false; $out = '找不到 winvnc.exe（UltraVNC 未安裝？）' }
-                else {
-                    $h = Get-ServerHost
-                    $pt = if ($c.args.port) { [int]$c.args.port } else { 8788 }
-                    & $w '-connect' ("{0}::{1}" -f $h, $pt) 2>$null
-                    $out = "已發出反向連線到 $h::$pt（反向連線）"
-                }
+            'vncrelay' {
+                Start-VncRelay ([string]$c.args.token) ([int]$c.args.port)
+                $out = '已連回伺服器，畫面中繼中'
             }
             default { $ok = $false; $out = "不認識的指令 $($c.type)" }
         }
@@ -673,7 +752,7 @@ function Invoke-Command2($c) {
 # ---------- 主迴圈 ----------
 Write-Log "啟動，伺服器 $Server"
 Register-LockTask
-Ensure-UvncTrayHidden
+Ensure-UvncConfig
 $id = Get-MachineId
 $script:needInv = $true
 $lastInv = [datetime]::MinValue
@@ -728,6 +807,7 @@ while ($true) {
     # USB 隨身碟插入
     foreach ($u in @(Get-UsbChanges)) { [void]$events.Add(@{ kind = 'usb'; model = $u.model }) }
 
+    Clear-VncRelays
     if (($now - $lastUvnc).TotalSeconds -ge 20) { Ensure-UvncService; $lastUvnc = $now }
     $body = @{ id = $id; name = $env:COMPUTERNAME; net = $net; blv = $blv; av = $AgentVer }
     try {

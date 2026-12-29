@@ -36,7 +36,9 @@ function ConvertTo-VncPassHex([string]$plain) {
     $des.Key = [byte[]](0xE8, 0x4A, 0xD6, 0x60, 0xC4, 0x72, 0x1A, 0xE0)
     $enc = $des.CreateEncryptor().TransformFinalBlock($buf, 0, 8)
     $des.Dispose()
-    return (([BitConverter]::ToString($enc) -replace '-', '') + '00')
+    # 最後一個位元組是檢查碼（前 8 個位元組相加取低 8 位），不對的話 Windows 會當成沒有密碼
+    $sum = 0; foreach ($x in $enc) { $sum = ($sum + $x) -band 0xFF }
+    return (([BitConverter]::ToString($enc) -replace '-', '') + $sum.ToString('X2'))
 }
 
 function Find-WinVnc {
@@ -93,11 +95,14 @@ if (-not (Get-Service $svc -ErrorAction SilentlyContinue)) {
 # ---------- 寫入設定（密碼、隱藏圖示、固定 5900 埠）----------
 if (-not ($IniContent -and $IniContent.Trim()) -and $VncPassword) {
     $hexPw = ConvertTo-VncPassHex $VncPassword
-    $IniContent = "[ultravnc]`r`npasswd=$hexPw`r`n[admin]`r`nDisableTrayIcon=1`r`nPortNumber=5900`r`nAutoPortSelect=0`r`n"
+    $IniContent = "[ultravnc]`r`npasswd=$hexPw`r`n[admin]`r`nDisableTrayIcon=1`r`nAllowLoopback=1`r`nPortNumber=5900`r`nAutoPortSelect=0`r`n"
 }
 if ($IniContent -and $IniContent.Trim()) {
     Stop-Service $svc -ErrorAction SilentlyContinue
     Set-Content -Path (Join-Path $dir 'ultravnc.ini') -Value $IniContent -Encoding ASCII
+    # UltraVNC 1.8 起以服務執行時只讀 ProgramData 這份；沒有的話它會自己從安裝資料夾複製過去
+    $shared = Join-Path $env:ProgramData 'UltraVNC\ultravnc.ini'
+    if (Test-Path $shared) { Set-Content -Path $shared -Value $IniContent -Encoding ASCII }
     Say '已寫入 ultravnc.ini（密碼已加密、隱藏工作列圖示）'
 } else {
     Say '（未設定 $VncPassword 或 $IniContent，沿用既有 ultravnc.ini）'

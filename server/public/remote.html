@@ -60,9 +60,13 @@ function connect() {
     rfb.scaleViewport = true;
     rfb.viewOnly = document.getElementById('viewonly').checked;
     rfb.addEventListener('connect', () => setStatus('已連線'));
-    rfb.addEventListener('disconnect', (e) => {
+    rfb.addEventListener('disconnect', async (e) => {
       setStatus('已斷線', true);
       msgEl.innerHTML = '連線中斷。<br>請確認這台電腦已安裝 VNC 伺服器、在線、而且防火牆允許。<br>按「重新連線」再試。';
+      try {
+        const d = await (await fetch('/api/vnc-status?id=' + encodeURIComponent(id))).json();
+        if (d.error) msgEl.textContent = '連不上：' + d.error.msg;
+      } catch (e2) {}
     });
     rfb.addEventListener('credentialsrequired', () => {
       if (autoPw && !triedAuto) {

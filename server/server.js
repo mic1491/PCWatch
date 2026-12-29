@@ -229,7 +229,7 @@ function addAlert(machineId, kind, text, extra = {}, dedupMs = 120000) {
 
 // ---------- 指令 ----------
 const CMD_TYPES = new Set(['lock', 'message', 'shutdown', 'restart', 'cancel', 'kill', 'inventory', 'screenshot', 'deploy']);
-const CMD_NAMES = { lock: '鎖定', message: '傳訊息', shutdown: '關機', restart: '重新開機', cancel: '取消關機', kill: '結束程式', inventory: '重新盤點', screenshot: '截圖', deploy: '派送' };
+const CMD_NAMES = { lock: '鎖定', message: '傳訊息', shutdown: '關機', restart: '重新開機', cancel: '取消關機', kill: '結束程式', inventory: '重新盤點', screenshot: '截圖', deploy: '派送', vncrelay: '遠端控制（電腦端中繼）' };
 function enqueue(id, type, args) {
   const L = getLive(id);
   const cmd = { cid: rand(6), type, args: args || {}, at: Date.now() };
@@ -242,6 +242,7 @@ function enqueue(id, type, args) {
 function setLog(L, cid, status, msg) {
   const e = L.log.find((x) => x.cid === cid);
   if (e) { e.status = status; e.msg = msg; e.doneAt = Date.now(); }
+  if (status === 'fail') for (const w of relayWaiters.values()) if (w.cid === cid) { w.fail(msg); break; }
 }
 
 // ---------- 自動化：目標電腦 ----------
@@ -830,6 +831,10 @@ async function api(req, res, url) {
     let vsize = 0; if (vi) { try { vsize = fs.statSync(vi.path).size; } catch {} }
     return send(res, 200, { agentKey: config.agentKey, urls: localUrls(), connectedUrl: pickServerUrl(req), repo: GITHUB_REPO, port: PORT, scheme: global.__scheme || 'http', vncPassword: config.vncPassword || '', vncPort: VNC_PORT, vncBundled: !!vi, vncSize: vsize, vncSource: vi ? vi.source : '' });
   }
+  if (p === '/api/vnc-status' && req.method === 'GET') {
+    const m = state.machines[str(url.searchParams.get('id'), 64)];
+    return send(res, 200, { error: m ? getLive(m.id).vncErr || null : null });
+  }
   if (p === '/api/vnc-cred' && req.method === 'GET') return send(res, 200, { password: config.vncPassword || '' });
   if (p === '/api/vnc-password' && req.method === 'POST') {
     const b = await readJson(req);
@@ -894,8 +899,8 @@ async function api(req, res, url) {
 // ---------- HTTP / HTTPS ----------
 const PUB = path.join(__dirname, 'public');
 const VNC_PORT = Number(config.vncPort || 5900);
-const VNC_REVERSE_PORT = Number(config.vncReversePort || 8788);
-const reverseWaiters = [];
+const relayWaiters = new Map();   // 一次性 token → 等待電腦端連回來的遠端控制
+const RELAY_WAIT_MS = 25000;
 // 只提供這幾個靜態檔，避免路徑穿越
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -931,6 +936,24 @@ function wsFrame(data) {
   else { head = Buffer.alloc(10); head[0] = 0x82; head[1] = 127; head.writeUInt32BE(0, 2); head.writeUInt32BE(len, 6); }
   return Buffer.concat([head, data]);
 }
+// 遠端控制失敗原因：寫進這台的紀錄，並讓 remote.html 查得到
+function vncFail(id, msg) {
+  const L = getLive(id);
+  L.vncErr = { at: Date.now(), msg };
+  L.log.unshift({ cid: rand(4), type: 'vnc', name: '遠端控制', at: Date.now(), status: 'fail', msg });
+}
+// 電腦端（agent）主動連回來的中繼：走同一個看板埠，要有電腦端金鑰＋這次的一次性 token
+function handleRelay(req, socket, head) {
+  const url = new URL(req.url, 'http://x');
+  const token = str(url.searchParams.get('token'), 64);
+  const w = relayWaiters.get(token);
+  if (!safeEq(req.headers['x-agent-key'], config.agentKey)) { socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n'); return; }
+  if (!w || w.id !== url.searchParams.get('id')) { socket.end('HTTP/1.1 404 Not Found\r\n\r\n'); return; }
+  socket.setTimeout(0);
+  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: pcwatch-vnc\r\nConnection: Upgrade\r\n\r\n');
+  if (head && head.length) socket.unshift(head);
+  w.onSocket(socket);
+}
 function handleVnc(req, socket) {
   const url = new URL(req.url, 'http://x');
   // 驗證：必須是已登入的管理者（用同一個 cookie）
@@ -947,12 +970,12 @@ function handleVnc(req, socket) {
   socket.write(lines.join('\r\n') + '\r\n\r\n');
 
   let tcp = null, buf = Buffer.alloc(0), closed = false, pend = [], waiter = null;
-  const removeWaiter = () => { if (waiter) { const i = reverseWaiters.indexOf(waiter); if (i >= 0) reverseWaiters.splice(i, 1); waiter = null; } };
+  const removeWaiter = () => { if (waiter) { clearTimeout(waiter.timer); relayWaiters.delete(waiter.token); waiter = null; } };
   const shut = () => { if (closed) return; closed = true; removeWaiter(); try { if (tcp) tcp.destroy(); } catch {} try { socket.destroy(); } catch {} };
   const attach = (sock, how) => {
     if (closed) { try { sock.destroy(); } catch {} return; }
     tcp = sock; try { tcp.setNoDelay(true); } catch {}
-    if (m) { getLive(m.id).log.unshift({ cid: rand(4), type: 'vnc', name: '遠端控制', at: Date.now(), status: 'sent', msg: (how === 'reverse' ? '開始連線（反向）' : '開始連線 ') + ip }); logEvent('remote', m.id, `開始遠端控制 ${m.label || m.name}` + (how === 'reverse' ? '（反向）' : ''), { mname: m.label || m.name }); }
+    if (m) { getLive(m.id).log.unshift({ cid: rand(4), type: 'vnc', name: '遠端控制', at: Date.now(), status: 'sent', msg: (how === 'reverse' ? '開始連線（電腦端中繼）' : '開始連線 ') + ip }); logEvent('remote', m.id, `開始遠端控制 ${m.label || m.name}` + (how === 'reverse' ? '（電腦端中繼）' : ''), { mname: m.label || m.name }); }
     tcp.on('data', (d) => { try { socket.write(wsFrame(d)); } catch { shut(); } });
     tcp.on('close', shut); tcp.on('error', shut);
     for (const p of pend) { try { tcp.write(p); } catch {} } pend = [];
@@ -978,20 +1001,22 @@ function handleVnc(req, socket) {
   });
   socket.on('close', shut); socket.on('error', shut);
 
-  // 先試直連（同網段最快、畫質最好）；連不到（跨 NAT）就改用反向連線
+  // 先試直連（同網段最快）；連不到（跨 NAT）就請電腦端主動連回來中繼
+  getLive(m.id).vncErr = null;
   let settled = false;
   const direct = net.connect(VNC_PORT, ip);
-  const dto = setTimeout(() => { if (settled) return; settled = true; try { direct.destroy(); } catch {} startReverse(); }, 3000);
+  const dto = setTimeout(() => { if (settled) return; settled = true; try { direct.destroy(); } catch {} startRelay(); }, 3000);
   direct.on('connect', () => { if (settled) { try { direct.destroy(); } catch {} return; } settled = true; clearTimeout(dto); attach(direct, 'direct'); });
-  direct.on('error', () => { if (settled) return; settled = true; clearTimeout(dto); startReverse(); });
+  direct.on('error', () => { if (settled) return; settled = true; clearTimeout(dto); startRelay(); });
 
-  function startReverse() {
-    if (closed || !m) { shut(); return; }
-    enqueue(m.id, 'vncreverse', { port: VNC_REVERSE_PORT });
-    let rt;
-    waiter = { onSocket: (sock) => { removeWaiter(); clearTimeout(rt); attach(sock, 'reverse'); } };
-    reverseWaiters.push(waiter);
-    rt = setTimeout(() => { removeWaiter(); if (!tcp) shut(); }, 25000);
+  function startRelay() {
+    if (closed) return;
+    const token = rand(24);
+    const giveUp = (msg) => { if (!waiter) return; removeWaiter(); if (!tcp) { vncFail(m.id, msg); shut(); } };
+    waiter = { token, id: m.id, cid: '', onSocket: (sock) => { removeWaiter(); attach(sock, 'relay'); }, fail: giveUp };
+    waiter.timer = setTimeout(() => giveUp(`等了 ${RELAY_WAIT_MS / 1000} 秒，電腦端沒有連回來（agent 版本 ${m.agentVer || '未知'}，需要 ${agentVer() || '最新版'}）`), RELAY_WAIT_MS);
+    relayWaiters.set(token, waiter);
+    waiter.cid = enqueue(m.id, 'vncrelay', { token, port: VNC_PORT });
   }
 }
 
@@ -1013,9 +1038,11 @@ if (process.argv.includes('--init')) {
 }
 if (!server) server = http.createServer(handler);
 global.__scheme = scheme;
-server.on('upgrade', (req, socket) => {
+server.on('upgrade', (req, socket, head) => {
+  socket.on('error', () => { try { socket.destroy(); } catch {} });
   const u = new URL(req.url, 'http://x');
   if (u.pathname === '/api/vnc') { try { handleVnc(req, socket); } catch (e) { try { socket.destroy(); } catch {} } }
+  else if (u.pathname === '/api/agent/vnc-relay') { try { handleRelay(req, socket, head); } catch (e) { try { socket.destroy(); } catch {} } }
   else socket.destroy();
 });
 server.requestTimeout = 30000;
@@ -1179,13 +1206,3 @@ server.listen(PORT, () => {
   setTimeout(() => checkGithubUpdate({ autoApply: true }), 60 * 1000).unref();
   setInterval(() => checkGithubUpdate({ autoApply: true }), 6 * 3600 * 1000).unref();
 });
-
-// ---------- 反向連線中繼埠（跨 NAT 的電腦用）----------
-const reverseServer = net.createServer((sock) => {
-  try { sock.setNoDelay(true); } catch {}
-  const w = reverseWaiters.shift();
-  if (w) w.onSocket(sock);
-  else { try { sock.destroy(); } catch {} }   // 沒有人在等 → 丟棄
-});
-reverseServer.on('error', (e) => { console.error('反向連線埠錯誤：', e.message); });
-reverseServer.listen(VNC_REVERSE_PORT, () => { console.log('  反向連線埠：' + VNC_REVERSE_PORT + '（跨 NAT 遠端控制用）'); });
