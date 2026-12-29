@@ -666,12 +666,30 @@ function renderNet() {
   if (!h.length) { g.fillStyle = '#687083'; g.fillText('等待資料…', W / 2, H / 2); }
 }
 const ST = { queued: ['等待中', ''], sent: ['已送達', ''], ok: ['成功', 'ok'], fail: ['失敗', 'fail'] };
+// 複製文字（http 非安全環境下 navigator.clipboard 會被擋，故備援用 execCommand）
+function copyText(t) {
+  const done = () => toast('已複製');
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.focus(); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta); ok ? done() : toast('複製失敗，請手動選取');
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(done, fallback);
+  else fallback();
+}
 function renderLog() {
   const d = curData;
-  const logs = (d.live.log || []).map((l) => `<tr><td>${fmtT(l.at)}</td><td>${esc(l.name)}${l.args && l.args.text ? '：' + esc(l.args.text) : ''}${l.args && l.args.name ? '：' + esc(l.args.name) : ''}</td><td><span class="tag ${ST[l.status][1]}">${ST[l.status][0]}</span> ${esc(l.msg)}</td></tr>`).join('');
+  const rows = d.live.log || [];
+  const argTxt = (l) => (l.args && l.args.text ? '：' + l.args.text : '') + (l.args && l.args.name ? '：' + l.args.name : '');
+  window.__logCopy = rows.map((l) => `${fmtT(l.at)}  ${l.name}${argTxt(l)}  [${ST[l.status][0]}] ${l.msg || ''}`.trim());
+  const logs = rows.map((l, i) => `<tr><td style="white-space:nowrap">${fmtT(l.at)}</td><td>${esc(l.name)}${esc(argTxt(l))}</td><td><span class="tag ${ST[l.status][1]}">${ST[l.status][0]}</span> ${esc(l.msg)}</td><td><button class="mini logcopy" data-i="${i}">複製</button></td></tr>`).join('');
   const alerts = d.alerts.map((a) => `<tr class="${a.acked ? 'acked' : ''}"><td>${fmtT(a.at)}</td><td>${esc(a.text)}</td><td>${esc((a.user || '').replace(/^.*\\/, ''))}</td></tr>`).join('');
-  $('#t-log').innerHTML = `<div class="panel"><h3>遠端指令</h3><table><tr><th>時間</th><th>指令</th><th>結果</th></tr>${logs || '<tr><td colspan="3" class="muted">伺服器啟動後還沒送過指令</td></tr>'}</table></div>
+  $('#t-log').innerHTML = `<div class="panel"><h3>遠端指令${rows.length ? '<button class="mini" id="logCopyAll" style="float:right">複製全部</button>' : ''}</h3><table><tr><th>時間</th><th>指令</th><th>結果</th><th></th></tr>${logs || '<tr><td colspan="4" class="muted">伺服器啟動後還沒送過指令</td></tr>'}</table></div>
     <div class="panel"><h3>警示</h3><table><tr><th>時間</th><th>內容</th><th>使用者</th></tr>${alerts || '<tr><td colspan="3" class="muted">沒有警示</td></tr>'}</table></div>`;
+  $$('#t-log .logcopy').forEach((b) => { b.onclick = () => copyText(window.__logCopy[+b.dataset.i]); });
+  const all = $('#logCopyAll'); if (all) all.onclick = () => copyText(window.__logCopy.join('\n'));
 }
 
 // ---------- 畫面牆 ----------
