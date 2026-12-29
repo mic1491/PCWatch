@@ -507,12 +507,18 @@ function pickServerUrl(req, override) {
   return localUrls()[0] || `http://127.0.0.1:${PORT}`;
 }
 // 找出伺服器端備妥的 UltraVNC 安裝檔（放進學生安裝包供離線安裝）
-function vncInstaller() {
-  try {
-    const f = fs.readdirSync(VNC_DIR).filter((n) => /^UltraVNC.*\.exe$/i.test(n)).sort()[0];
-    return f ? path.join(VNC_DIR, f) : null;
-  } catch { return null; }
+// 先找管理者上傳的覆蓋版（data/vnc），再退回隨伺服器附帶的 agent-dist 版
+function vncInstallerInfo() {
+  const scan = (dir, source) => {
+    try {
+      const f = fs.readdirSync(dir).filter((n) => /^UltraVNC.*\.exe$/i.test(n)).sort()[0];
+      if (f) return { path: path.join(dir, f), source };
+    } catch {}
+    return null;
+  };
+  return scan(VNC_DIR, 'upload') || scan(path.join(__dirname, 'agent-dist'), 'bundled');
 }
+function vncInstaller() { const i = vncInstallerInfo(); return i ? i.path : null; }
 // 產生 設定.txt 內容（含 BOM、CRLF）
 function buildConfigTxt(serverUrl, opts) {
   opts = opts || {};
@@ -815,9 +821,9 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true, autoUpdate: config.autoUpdate });
   }
   if (p === '/api/setup') {
-    const vi = vncInstaller();
-    let vsize = 0; if (vi) { try { vsize = fs.statSync(vi).size; } catch {} }
-    return send(res, 200, { agentKey: config.agentKey, urls: localUrls(), connectedUrl: pickServerUrl(req), repo: GITHUB_REPO, port: PORT, scheme: global.__scheme || 'http', vncPassword: config.vncPassword || '', vncPort: VNC_PORT, vncBundled: !!vi, vncSize: vsize });
+    const vi = vncInstallerInfo();
+    let vsize = 0; if (vi) { try { vsize = fs.statSync(vi.path).size; } catch {} }
+    return send(res, 200, { agentKey: config.agentKey, urls: localUrls(), connectedUrl: pickServerUrl(req), repo: GITHUB_REPO, port: PORT, scheme: global.__scheme || 'http', vncPassword: config.vncPassword || '', vncPort: VNC_PORT, vncBundled: !!vi, vncSize: vsize, vncSource: vi ? vi.source : '' });
   }
   if (p === '/api/vnc-cred' && req.method === 'GET') return send(res, 200, { password: config.vncPassword || '' });
   if (p === '/api/vnc-password' && req.method === 'POST') {

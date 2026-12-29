@@ -9,9 +9,13 @@
 - 說明：遠端控制(`remote.html`)的網頁端 VNC 用戶端。原始碼可在上述專案取得；
   如要重新產生這個打包檔：`npx esbuild <novnc>/lib/rfb.js --bundle --format=esm --outfile=novnc.js`
 
-## UltraVNC（非內含）
-- 本專案「沒有」內含 UltraVNC，只提供安裝/設定腳本 `extras/setup-ultravnc.ps1`。
-- UltraVNC 由使用者自行從 https://uvnc.com 下載，授權為 GPL。
+## UltraVNC（內含官方安裝檔）
+- 檔案：`server/agent-dist/UltraVNC_setup.exe`（官方 UltraVNC 1.8.3.2 x64 安裝檔，未修改）
+- 來源：https://uvnc.com
+- 授權：GPL。本專案依 GPL 原樣轉散布此官方安裝檔；對應原始碼可向 UltraVNC（uvnc.com）取得。
+- 說明：伺服器產生學生安裝包時會一併放入，讓電腦端離線安裝 UltraVNC Server（不需 winget／不需上網）。
+  管理者可在看板「安裝說明」上傳自訂版本覆蓋（存 `server/data/vnc/`，不進 repo）；移除覆蓋後回到此隨附版。
+- 更新版本：把新的官方 `UltraVNC_x.x.x_Setup.exe` 覆蓋成 `server/agent-dist/UltraVNC_setup.exe` 並 commit 即可。
 
 ## Node.js / PowerShell
 - 伺服器只用 Node.js 內建模組，沒有 npm 相依套件。
