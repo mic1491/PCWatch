@@ -106,7 +106,7 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .pc .fg{font-size:12.5px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
 .pc .fg .win{display:inline-block;width:7px;height:7px;border-radius:2px;background:var(--info);margin-right:6px;vertical-align:1px}
 .pc .fg .idle{color:var(--warn);font-weight:600}
-.pc .alert{flex:none;background:linear-gradient(135deg,#ef4444,#f97316);color:#fff;border-radius:999px;font-size:11px;padding:2px 8px;font-weight:700;box-shadow:0 2px 8px rgba(239,68,68,.4)}
+.pc .alert{position:absolute;top:-7px;right:-8px;min-width:20px;height:20px;padding:0 5px;border:2px solid #fff;border-radius:999px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;line-height:16px;text-align:center}
 .group-h{font-weight:800;color:var(--ink);margin:22px 0 11px;font-size:17px;letter-spacing:-.3px;display:flex;align-items:center;gap:9px}
 .group-h::before{content:"";width:5px;height:18px;border-radius:3px;background:linear-gradient(#6067ee,#4f46e5)}
 .gcount{font-size:12.5px;font-weight:600;color:var(--sub)}
@@ -212,6 +212,42 @@ canvas{width:100%;height:220px;background:var(--card);border:1px solid var(--lin
 #shotBig.show{display:flex}#shotShade.show{display:block}
 #shotBig img{max-width:100%;max-height:85vh;border-radius:12px;box-shadow:0 24px 70px rgba(0,0,0,.6);background:#000}
 #shotBigCap{color:#fff;margin-top:10px;font-size:14px;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+/* ---- 手機／窄視窗：側邊欄改成上方橫向選單 ---- */
+@media(max-width:760px){
+.layout{flex-direction:column}
+.sidebar{position:sticky;top:0;width:100%;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:9px 12px;border-right:0;border-bottom:1px solid var(--line)}
+.sidebar .brand{padding:0;gap:8px;flex:1}
+.sidebar .brand-logo{width:30px;height:30px;font-size:16px;border-radius:9px}
+.sidebar .side-foot{flex-direction:row;align-items:center;margin:0;padding:0;border:0}
+.sidebar .side-foot .stat{display:none}
+.sidebar .logout{padding:5px 12px}
+.sidebar nav{order:9;flex:0 0 100%;flex-direction:row;gap:4px;overflow-x:auto;scrollbar-width:none}
+.sidebar nav::-webkit-scrollbar{display:none}
+.sidebar nav .grp{display:none}
+.sidebar nav button{width:auto;flex:none;white-space:nowrap;padding:6px 11px;gap:6px}
+.sidebar nav button.on{box-shadow:none}
+.content{width:100%}
+main{padding:16px 12px 90px}
+.topbar{margin-bottom:14px}
+input[type=search]{min-width:0;flex:1 1 200px}
+.kpis{grid-template-columns:1fr 1fr;gap:10px}
+.kpi{padding:12px;gap:10px}
+.kpi-ic{width:36px;height:36px;font-size:17px;border-radius:10px}
+.kpi-n{font-size:21px}
+.plist col{width:auto!important}
+.plist col:first-child{width:36px!important}
+.plist col:nth-child(6){width:92px!important}
+.plist th,.plist td{padding:7px 6px}
+.plist .ln{white-space:normal}
+#alertList{overflow-x:auto}
+.panel{overflow-x:auto;padding:14px}
+.panel code{word-break:break-all}
+input,select{max-width:100%}
+.batch{left:12px;right:12px;transform:none;width:auto;border-radius:18px}
+.db{padding:14px 12px}
+dl{grid-template-columns:92px 1fr}
+#t-procs{overflow-x:auto}
+}
 </style>
 </head>
 <body>
@@ -488,7 +524,7 @@ function visible() {
 function card(m) {
   const cpu = m.cpu ?? 0, mem = m.mem ?? 0;
   return `<div class="pc ${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}">
-    <div class="top"><span class="pcic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg><span class="dot ${m.online ? 'on' : ''}"></span></span><span class="nm" title="${esc(m.name)}">${esc(m.label || m.name)}</span>${m.alerts ? `<span class="alert">⚠ ${m.alerts}</span>` : ''}<input type="checkbox" title="勾選後可一次對多台下指令" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></div>
+    <div class="top"><span class="pcic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg><span class="dot ${m.online ? 'on' : ''}"></span>${m.alerts ? `<span class="alert" title="${m.alerts} 則待處理警示">${m.alerts}</span>` : ''}</span><span class="nm" title="${esc(m.name)}">${esc(m.label || m.name)}</span><input type="checkbox" title="勾選後可一次對多台下指令" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></div>
     <div class="meta">${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : '離線 · ' + ago(m.lastSeen)}</div>
     <div class="meta">${esc(m.ip)}${m.label ? ' · ' + esc(m.name) : ''}</div>
     ${m.online ? `<div class="fg" title="${esc(m.fg)}"><i class="win"></i>${m.fg ? esc(m.fg) : '<span class="muted">—</span>'}${m.idle != null && m.idle >= 300 ? ` <span class="idle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</div>
