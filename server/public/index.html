@@ -1123,33 +1123,41 @@ async function loadSetup() {
   function startUpdatePoll(startVer, label) {
     const box = $('#updProg'), bar = $('#updBar'), pm = $('#updProgMsg');
     if (!box) return;
-    box.style.display = 'block'; bar.style.width = '5%';
+    box.style.display = 'block';
     bar.style.background = 'linear-gradient(90deg,#6067ee,#4f46e5)';
     pm.textContent = (label || '更新') + '程式啟動中…';
-    const t0 = Date.now(); let sawDown = false;
+    const t0 = Date.now(); let sawDown = false, cur = 4, ceil = 8, finished = false;
+    const CEIL = { start: 8, download: 34, extract: 54, backup: 68, apply: 86, restart: 96 };
+    const setBar = () => { bar.style.width = cur.toFixed(1) + '%'; };
+    setBar();
     if (window.__updPoll) clearInterval(window.__updPoll);
+    if (window.__updCreep) clearInterval(window.__updCreep);
+    // 緩慢前進：每 280ms 往目前階段上限爬一點，讓畫面一直在動（不會卡住的錯覺）
+    window.__updCreep = setInterval(() => { if (finished) return; if (cur < ceil) { cur = Math.min(ceil, cur + Math.max(0.15, (ceil - cur) * 0.06)); setBar(); } }, 280);
+    const stop = () => { finished = true; clearInterval(window.__updPoll); clearInterval(window.__updCreep); };
     window.__updPoll = setInterval(async () => {
       let u = null;
       try { u = await api('/api/update'); } catch { u = null; }
       if (!u) {
-        sawDown = true; bar.style.width = '90%'; pm.textContent = '伺服器重啟中…（約 15～30 秒）';
-        if (Date.now() - t0 > 180000) { clearInterval(window.__updPoll); pm.textContent = '等太久了，請手動重新整理確認版本'; }
+        sawDown = true; ceil = 96; if (cur < 90) cur = 90; setBar();
+        pm.textContent = '伺服器重啟中…（約 15～30 秒）';
+        if (Date.now() - t0 > 180000) { stop(); pm.textContent = '等太久了，請手動重新整理確認版本'; }
         return;
       }
       const pr = u.progress;
-      if (pr && pr.phase === 'error') { clearInterval(window.__updPoll); bar.style.background = '#ef4444'; bar.style.width = '100%'; pm.textContent = '\u274c ' + (pr.msg || '失敗'); renderUpd(u); return; }
+      if (pr && pr.phase === 'error') { stop(); bar.style.background = '#ef4444'; cur = 100; setBar(); pm.textContent = '\u274c ' + (pr.msg || '失敗'); renderUpd(u); return; }
       const verChanged = u.curVer && startVer && u.curVer !== startVer;
       const done = (pr && pr.phase === 'done' && (verChanged || sawDown || !startVer)) || (sawDown && verChanged);
       if (done) {
-        clearInterval(window.__updPoll); bar.style.width = '100%'; bar.style.background = 'linear-gradient(90deg,#10b981,#059669)';
+        stop(); cur = 100; setBar(); bar.style.background = 'linear-gradient(90deg,#10b981,#059669)';
         pm.textContent = '\u2705 完成，目前版本 ' + (u.curVer || (pr && pr.ver) || ''); renderUpd(u);
         setTimeout(() => { box.style.display = 'none'; }, 7000);
         return;
       }
-      if (pr) { bar.style.width = Math.max(5, pr.pct || 10) + '%'; pm.textContent = pr.msg || '進行中…'; }
-      else { bar.style.width = '12%'; pm.textContent = '進行中…'; }
-      if (Date.now() - t0 > 180000) { clearInterval(window.__updPoll); pm.textContent = '等太久了，請手動重新整理確認版本'; }
-    }, 1200);
+      if (pr) { ceil = CEIL[pr.phase] || ceil; if (cur < (pr.pct || 0)) cur = pr.pct; setBar(); pm.textContent = pr.msg || '進行中…'; }
+      else { pm.textContent = '準備更新…'; }
+      if (Date.now() - t0 > 180000) { stop(); pm.textContent = '等太久了，請手動重新整理確認版本'; }
+    }, 800);
   }
   api('/api/update').then(renderUpd).catch(() => {});
   $('#updCheck').onclick = async () => {

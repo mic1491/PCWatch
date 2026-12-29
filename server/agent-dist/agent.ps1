@@ -574,6 +574,42 @@ function Get-ServerHost {
     return $u
 }
 
+# ---------- UltraVNC 看門狗 + 隱藏托盤 ----------
+function Ensure-UvncService {
+    try {
+        $svc = Get-Service -Name 'uvnc_service' -ErrorAction SilentlyContinue
+        if ($svc -and $svc.Status -ne 'Running') {
+            Start-Service -Name 'uvnc_service' -ErrorAction SilentlyContinue
+            Write-Log 'uvnc_service 未在執行，已自動拉起'
+        }
+    } catch {}
+}
+function Ensure-UvncTrayHidden {
+    try {
+        $w = Find-WinVnc; if (-not $w) { return }
+        $ini = Join-Path (Split-Path $w) 'ultravnc.ini'
+        if (-not (Test-Path $ini)) { return }
+        $c = Get-Content -Path $ini -Raw -ErrorAction Stop
+        if ($c -match '(?im)^\s*DisableTrayIcon\s*=\s*1\s*$') { return }  # 已隱藏，不動
+        if ($c -match '(?im)^\s*DisableTrayIcon\s*=') {
+            $c = $c -replace '(?im)^(\s*DisableTrayIcon\s*=).*$', '${1}1'
+        } elseif ($c -match '(?im)\[admin\]') {
+            $c = $c -replace '(?im)(\[admin\])', "`$1`r`nDisableTrayIcon=1"
+        } else {
+            $c = $c.TrimEnd() + "`r`n[admin]`r`nDisableTrayIcon=1`r`n"
+        }
+        # 停服務→寫 ini→起服務，讓托盤圖示消失
+        try { Stop-Service -Name 'uvnc_service' -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 800 } catch {}
+        foreach ($pr in @(Get-Process -Name 'winvnc' -ErrorAction SilentlyContinue)) { try { $pr.Kill() } catch {} }
+        Start-Sleep -Milliseconds 300
+        for ($i = 0; $i -lt 5; $i++) {
+            try { [IO.File]::WriteAllText($ini, $c, [Text.Encoding]::ASCII); break } catch { Start-Sleep -Milliseconds 400 }
+        }
+        Start-Service -Name 'uvnc_service' -ErrorAction SilentlyContinue
+        Write-Log '已設定 DisableTrayIcon=1 並重啟 uvnc_service（隱藏 UltraVNC 托盤圖示）'
+    } catch { Write-Log "隱藏 UltraVNC 托盤圖示失敗：$($_.Exception.Message)" }
+}
+
 # ---------- 執行遠端指令 ----------
 function Invoke-Command2($c) {
     $ok = $true; $out = '完成'
@@ -624,8 +660,8 @@ function Invoke-Command2($c) {
                 else {
                     $h = Get-ServerHost
                     $pt = if ($c.args.port) { [int]$c.args.port } else { 8788 }
-                    & $w '-connect' ("{0}:{1}" -f $h, $pt) 2>$null
-                    $out = "已發出反向連線到 $h`:$pt"
+                    & $w '-connect' ("{0}::{1}" -f $h, $pt) 2>$null
+                    $out = "已發出反向連線到 $h::$pt（反向連線）"
                 }
             }
             default { $ok = $false; $out = "不認識的指令 $($c.type)" }
@@ -637,11 +673,13 @@ function Invoke-Command2($c) {
 # ---------- 主迴圈 ----------
 Write-Log "啟動，伺服器 $Server"
 Register-LockTask
+Ensure-UvncTrayHidden
 $id = Get-MachineId
 $script:needInv = $true
 $lastInv = [datetime]::MinValue
 $lastStat = [datetime]::MinValue
 $lastProcs = [datetime]::MinValue
+$lastUvnc = [datetime]::MinValue
 $wantProcs = $false
 $bl = @(); $blv = -1
 $results = New-Object System.Collections.ArrayList
@@ -690,6 +728,7 @@ while ($true) {
     # USB 隨身碟插入
     foreach ($u in @(Get-UsbChanges)) { [void]$events.Add(@{ kind = 'usb'; model = $u.model }) }
 
+    if (($now - $lastUvnc).TotalSeconds -ge 20) { Ensure-UvncService; $lastUvnc = $now }
     $body = @{ id = $id; name = $env:COMPUTERNAME; net = $net; blv = $blv; av = $AgentVer }
     try {
         if ($script:needInv -or ($now - $lastInv).TotalHours -ge 6) { $body.inv = Get-Inventory }
