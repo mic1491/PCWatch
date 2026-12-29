@@ -296,13 +296,19 @@ function Start-Deploy($c) {
                     $proc = Start-Process msiexec.exe -ArgumentList "/i `"$file`" $iargs" -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
                 }
                 'exe' {
-                    $proc = Start-Process $file -ArgumentList ([string]$a.iargs) -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
+                    $sp = @{ FilePath = $file; WindowStyle = 'Hidden'; PassThru = $true; RedirectStandardOutput = $outF; RedirectStandardError = $errF }
+                    if ([string]$a.iargs) { $sp['ArgumentList'] = [string]$a.iargs }   # 參數留空時不要傳 -ArgumentList（會報「引數為 Null 或空的」）
+                    $proc = Start-Process @sp
                 }
                 'ps1' {
-                    $proc = Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$file`"",([string]$a.iargs) -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
+                    $al = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$file`"")
+                    if ([string]$a.iargs) { $al += [string]$a.iargs }
+                    $proc = Start-Process powershell.exe -ArgumentList $al -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
                 }
                 'bat' {
-                    $proc = Start-Process cmd.exe -ArgumentList '/c',"`"$file`"",([string]$a.iargs) -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
+                    $al = @('/c', "`"$file`"")
+                    if ([string]$a.iargs) { $al += [string]$a.iargs }
+                    $proc = Start-Process cmd.exe -ArgumentList $al -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
                 }
                 default { throw "不支援的類型 $($a.ptype)" }
             }
