@@ -131,6 +131,14 @@ try {
         }
     }
 
+    # 確保反向連線埠（8788）防火牆已開（跨 NAT 遠端控制用）
+    try {
+        if (-not (Get-NetFirewallRule -DisplayName 'PCWatch Reverse VNC' -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -DisplayName 'PCWatch Reverse VNC' -Direction Inbound -Protocol TCP -LocalPort 8788 -Action Allow -Profile Any | Out-Null
+            Log '已開防火牆 8788（反向連線）'
+        }
+    } catch { Log "開防火牆 8788 失敗（可忽略，可手動開）：$($_.Exception.Message)" }
+
     # 若上層是完整專案資料夾（有 agent\install.ps1），一併同步 agent、extras 與文件
     $parentDir = Split-Path -Parent $serverDir
     if (Test-Path (Join-Path $parentDir 'agent\install.ps1')) {
