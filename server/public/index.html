@@ -121,6 +121,19 @@ th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font
 th{color:var(--sub);font-weight:700;background:#f8fafd;position:sticky;top:0}
 tr:last-child td{border-bottom:0}
 td.num{text-align:right;font-variant-numeric:tabular-nums}
+th.num{text-align:right}
+/* 程式清單：緊湊列高，按鈕不換行 */
+#t-procs th,#t-procs td{padding:4px 10px;font-size:13px;line-height:1.35;vertical-align:middle}
+#t-procs th{padding:7px 10px}
+#pBody td{white-space:nowrap}
+#pBody td:first-child{max-width:190px;overflow:hidden;text-overflow:ellipsis}
+#pBody td:nth-child(3){max-width:110px;overflow:hidden;text-overflow:ellipsis}
+#pBody td:last-child{text-align:right}
+#pBody button{padding:2px 10px;font-size:12px;border-radius:7px;line-height:1.5}
+#pBody button.danger{background:#fdeaea;color:#d33}
+#pBody button.danger:hover{background:#ef4444;color:#fff;opacity:1}
+#pBody tr:hover td,#cBody tr:hover td{background:#eef0fb}
+.dh .muted{color:rgba(255,255,255,.82)}
 .panel{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:17px 19px;margin-bottom:16px;box-shadow:var(--sh)}
 .panel h3{margin:0 0 11px;font-size:16px;font-weight:800;letter-spacing:-.3px;display:flex;align-items:center;gap:8px}
 .panel h3::before{content:"";width:5px;height:17px;border-radius:3px;background:linear-gradient(#6067ee,#4f46e5);flex:none}
@@ -681,7 +694,7 @@ function renderProcs() {
   const list = (L.procs || []).filter((p) => (!onlyUser || p.s > 0) && (!q || p.n.toLowerCase().includes(q)))
     .sort((a, b) => b.m - a.m);
   $('#pAt').textContent = L.procsAt ? `${list.length} 個 · 更新於 ${ago(L.procsAt)}` : '等待電腦回報…';
-  $('#pBody').innerHTML = list.map((p) => `<tr><td>${esc(p.n)}</td><td>${p.p}</td><td>${esc((p.u || '').replace(/^.*\\/, ''))}</td><td class="num">${p.m} MB</td><td class="num">${p.c}</td>
+  $('#pBody').innerHTML = list.map((p) => `<tr><td title="${esc(p.n)}">${esc(p.n)}</td><td>${p.p}</td><td>${esc((p.u || '').replace(/^.*\\/, ''))}</td><td class="num">${(+p.m || 0).toFixed(1)} MB</td><td class="num">${(+p.c || 0).toFixed(1)}</td>
     <td><button class="danger" data-kill="${p.p}" data-n="${esc(p.n)}">結束</button> <button data-bl="${esc(p.n)}">加入黑名單</button></td></tr>`).join('') ||
     '<tr><td colspan="6" class="muted">沒有資料</td></tr>';
   const conns = curData.live.conns || [];
