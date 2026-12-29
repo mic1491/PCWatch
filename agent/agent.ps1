@@ -550,6 +550,30 @@ function Send-Msg($text) {
     return 'msg'
 }
 
+# ---------- 反向連線（跨 NAT）用 ----------
+function Find-WinVnc {
+    foreach ($p in @(
+        'C:\Program Files\uvnc bvba\UltraVNC\winvnc.exe',
+        'C:\Program Files\uvnc\UltraVNC\winvnc.exe',
+        'C:\Program Files (x86)\uvnc bvba\UltraVNC\winvnc.exe',
+        'C:\Program Files\UltraVNC\winvnc.exe'
+    )) { if (Test-Path $p) { return $p } }
+    try {
+        $svc = Get-CimInstance Win32_Service -Filter "Name='uvnc_service'" -ErrorAction SilentlyContinue
+        if ($svc -and $svc.PathName) {
+            $pp = ($svc.PathName -replace '"', '').Trim()
+            if ($pp -match '(?i)^(.*winvnc\.exe)') { if (Test-Path $matches[1]) { return $matches[1] } }
+        }
+    } catch {}
+    return $null
+}
+function Get-ServerHost {
+    $u = $Server -replace '^[a-zA-Z]+://', ''
+    $u = ($u -split '/')[0]
+    $u = ($u -split ':')[0]
+    return $u
+}
+
 # ---------- 執行遠端指令 ----------
 function Invoke-Command2($c) {
     $ok = $true; $out = '完成'
@@ -594,6 +618,16 @@ function Invoke-Command2($c) {
             }
             'inventory' { $script:needInv = $true; $out = '下次回報會附上最新盤點' }
             'screenshot' { $kb = Get-Screenshot $c.cid; $out = "已擷取畫面（${kb} KB）" }
+            'vncreverse' {
+                $w = Find-WinVnc
+                if (-not $w) { $ok = $false; $out = '找不到 winvnc.exe（UltraVNC 未安裝？）' }
+                else {
+                    $h = Get-ServerHost
+                    $pt = if ($c.args.port) { [int]$c.args.port } else { 8788 }
+                    & $w '-connect' ("{0}:{1}" -f $h, $pt) 2>$null
+                    $out = "已發出反向連線到 $h`:$pt"
+                }
+            }
             default { $ok = $false; $out = "不認識的指令 $($c.type)" }
         }
     } catch { $ok = $false; $out = $_.Exception.Message }

@@ -61,6 +61,10 @@ if (-not (Get-NetFirewallRule -DisplayName 'PCWatch Server' -ErrorAction Silentl
     New-NetFirewallRule -DisplayName 'PCWatch Server' -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow -Profile Any | Out-Null
     Write-Host '已開防火牆 8787' -ForegroundColor Green
 }
+if (-not (Get-NetFirewallRule -DisplayName 'PCWatch Reverse VNC' -ErrorAction SilentlyContinue)) {
+    New-NetFirewallRule -DisplayName 'PCWatch Reverse VNC' -Direction Inbound -Protocol TCP -LocalPort 8788 -Action Allow -Profile Any | Out-Null
+    Write-Host '已開防火牆 8788（反向連線）' -ForegroundColor Green
+}
 
 # ---------- 4. 開機自動執行（SYSTEM，無視窗）----------
 $action = New-ScheduledTaskAction -Execute $node -Argument "`"$dir\server.js`"" -WorkingDirectory $dir
