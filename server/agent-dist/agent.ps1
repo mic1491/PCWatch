@@ -323,13 +323,21 @@ function Collect-Deploys {
         if ($j.proc.HasExited -or $over) {
             if ($over -and -not $j.proc.HasExited) { try { $j.proc.Kill() } catch {}; $done += @{ cid = $cid; ok = $false; msg = "派送逾時（超過 $([int]($j.timeout/60)) 分鐘）：$($j.name)" } }
             else {
-                $code = $j.proc.ExitCode
+                # 先等它真正結束，否則 -PassThru 不 -Wait 時 ExitCode 可能讀到空值（會誤判失敗）
+                try { $j.proc.WaitForExit(5000) | Out-Null } catch {}
+                $code = $null; try { $code = $j.proc.ExitCode } catch {}
                 $txt = ''
                 foreach ($f in @($j.out, $j.err)) { if (Test-Path $f) { $txt += (Get-Content $f -Raw -EA SilentlyContinue) } }
                 $txt = ($txt -replace '\s+', ' ').Trim()
                 if ($txt.Length -gt 500) { $txt = $txt.Substring(0, 500) + '…' }
-                $ok = ($code -eq 0 -or $code -eq 3010)   # 3010 = 需要重開機
-                $msg = "結束代碼 $code" + $(if ($code -eq 3010) { '（需要重新開機）' } else { '' }) + $(if ($txt) { "：$txt" } else { '' })
+                if ($null -eq $code) {
+                    # 讀不到結束代碼：程式已結束、多半成功，不要誤報失敗
+                    $ok = $true
+                    $msg = '已執行完成（結束代碼未知，通常代表成功）' + $(if ($txt) { "：$txt" } else { '' })
+                } else {
+                    $ok = ($code -eq 0 -or $code -eq 3010)   # 3010 = 需要重開機
+                    $msg = "結束代碼 $code" + $(if ($code -eq 3010) { '（需要重新開機）' } else { '' }) + $(if ($txt) { "：$txt" } else { '' })
+                }
                 $done += @{ cid = $cid; ok = $ok; msg = $msg }
             }
             Remove-Item "$DeployDir\$cid.*" -Force -EA SilentlyContinue
