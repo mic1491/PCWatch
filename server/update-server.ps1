@@ -81,6 +81,12 @@ try {
     if ($hasTask -and -not $NoRestart) {
         Log '重新啟動 PCWatch Server 服務…'
         Start-ScheduledTask -TaskName 'PCWatch Server'
+        # 一併重啟右下角托盤，否則它的版本號不會刷新（伺服器其實已更新）
+        if (Get-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue) {
+            Stop-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 500
+            Start-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
+        }
     }
     Log "更新完成（版本：$newVer）。在線學生電腦會在幾分鐘內自動更新到最新版 agent。"
 } catch {
