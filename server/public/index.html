@@ -1032,6 +1032,12 @@ async function loadSetup() {
         <span>GitHub 有新版時自動更新伺服器（每 6 小時背景檢查一次；伺服器更新後，所有學生端會自動跟著更新）</span>
       </label>
       <div id="updMsg" class="muted" style="margin-top:6px"></div>
+      <div id="updProg" style="display:none;margin-top:8px">
+        <div style="height:10px;border-radius:6px;background:rgba(0,0,0,.08);overflow:hidden">
+          <div id="updBar" style="height:100%;width:0%;border-radius:6px;background:linear-gradient(90deg,#3b82f6,#6366f1);transition:width .4s"></div>
+        </div>
+        <div id="updProgMsg" class="muted" style="margin-top:4px"></div>
+      </div>
       <div id="updBackup" class="muted" style="margin-top:6px"></div>
     </div>
     <p id="agentUpd" class="muted"></p>
@@ -1089,14 +1095,45 @@ async function loadSetup() {
         const rb = $('#updRollback');
         if (rb) rb.onclick = async () => {
           if (!confirm(`確定要還原到上一版 ${u.backupVer || ''}？\n伺服器會重啟約 15～30 秒，設定與紀錄都會保留。`)) return;
-          $('#updMsg').textContent = '正在還原上一版…';
-          try { const r = await api('/api/update/rollback', {}); $('#updMsg').textContent = r.msg || '已開始還原，請稍候重新整理'; }
+          $('#updMsg').textContent = '';
+          try { await api('/api/update/rollback', {}); startUpdatePoll(window.__updCurVer || '', '還原'); }
           catch (e) { $('#updMsg').textContent = '失敗：' + e.message; }
         };
       } else {
         bk.textContent = '尚無備份（第一次線上更新後就會自動建立，之後才能一鍵還原）';
       }
     }
+  }
+  function startUpdatePoll(startVer, label) {
+    const box = $('#updProg'), bar = $('#updBar'), pm = $('#updProgMsg');
+    if (!box) return;
+    box.style.display = 'block'; bar.style.width = '5%';
+    bar.style.background = 'linear-gradient(90deg,#3b82f6,#6366f1)';
+    pm.textContent = (label || '更新') + '程式啟動中…';
+    const t0 = Date.now(); let sawDown = false;
+    if (window.__updPoll) clearInterval(window.__updPoll);
+    window.__updPoll = setInterval(async () => {
+      let u = null;
+      try { u = await api('/api/update'); } catch { u = null; }
+      if (!u) {
+        sawDown = true; bar.style.width = '90%'; pm.textContent = '伺服器重啟中…（約 15～30 秒）';
+        if (Date.now() - t0 > 180000) { clearInterval(window.__updPoll); pm.textContent = '等太久了，請手動重新整理確認版本'; }
+        return;
+      }
+      const pr = u.progress;
+      if (pr && pr.phase === 'error') { clearInterval(window.__updPoll); bar.style.background = '#ef4444'; bar.style.width = '100%'; pm.textContent = '\u274c ' + (pr.msg || '失敗'); renderUpd(u); return; }
+      const verChanged = u.curVer && startVer && u.curVer !== startVer;
+      const done = (pr && pr.phase === 'done' && (verChanged || sawDown || !startVer)) || (sawDown && verChanged);
+      if (done) {
+        clearInterval(window.__updPoll); bar.style.width = '100%'; bar.style.background = 'linear-gradient(90deg,#10b981,#059669)';
+        pm.textContent = '\u2705 完成，目前版本 ' + (u.curVer || (pr && pr.ver) || ''); renderUpd(u);
+        setTimeout(() => { box.style.display = 'none'; }, 7000);
+        return;
+      }
+      if (pr) { bar.style.width = Math.max(5, pr.pct || 10) + '%'; pm.textContent = pr.msg || '進行中…'; }
+      else { bar.style.width = '12%'; pm.textContent = '進行中…'; }
+      if (Date.now() - t0 > 180000) { clearInterval(window.__updPoll); pm.textContent = '等太久了，請手動重新整理確認版本'; }
+    }, 1200);
   }
   api('/api/update').then(renderUpd).catch(() => {});
   $('#updCheck').onclick = async () => {
@@ -1106,8 +1143,9 @@ async function loadSetup() {
   };
   $('#updApply').onclick = async () => {
     if (!confirm('確定要從 GitHub 下載最新版並重啟伺服器？（所有設定與紀錄都會保留，更新期間看板會短暫斷線約 15～30 秒）')) return;
-    $('#updMsg').textContent = '正在啟動更新程式…';
-    try { const r = await api('/api/update/apply', {}); $('#updMsg').textContent = r.msg || '已開始更新，請稍候重新整理'; }
+    const startVer = window.__updCurVer || '';
+    $('#updMsg').textContent = '';
+    try { await api('/api/update/apply', {}); startUpdatePoll(startVer, '更新'); }
     catch (e) { $('#updMsg').textContent = '失敗：' + e.message; }
   };
   $('#updAuto').onchange = async (e) => {

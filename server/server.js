@@ -802,7 +802,7 @@ async function api(req, res, url) {
   }
   if (p === '/api/update' && req.method === 'GET') {
     const vm = versionMeta();
-    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate !== false, ...backupInfo() });
+    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate !== false, progress: updateProgress(), ...backupInfo() });
   }
   if (p === '/api/update/check' && req.method === 'POST') {
     await checkGithubUpdate({ autoApply: false });
@@ -1072,6 +1072,11 @@ function httpsGetText(targetUrl, redirects = 3) {
     req.on('error', reject);
   });
 }
+const PROG_FILE = path.join(DATA, 'update-progress.json');
+function updateProgress() {
+  try { return JSON.parse(fs.readFileSync(PROG_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; }
+}
+function writeProgress(o) { try { fs.writeFileSync(PROG_FILE, JSON.stringify(o)); } catch {} }
 function triggerServerUpdate() {
   if (updateState.updating) return { ok: false, error: '更新正在進行中' };
   const script = path.join(__dirname, 'update-server.ps1');
@@ -1079,10 +1084,12 @@ function triggerServerUpdate() {
   if (process.platform !== 'win32') return { ok: false, error: '自動更版腳本僅支援 Windows 伺服器' };
   updateState.updating = true;
   updateState.lastError = '';
+  const runId = 'u' + Date.now().toString(36);
+  writeProgress({ id: runId, kind: 'update', phase: 'start', pct: 3, msg: '準備更新…', ok: true, ver: '', at: new Date().toISOString() });
   try {
     const child = spawn('powershell.exe', [
       '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-      '-File', script, '-Repo', GITHUB_REPO, '-ZipUrl', updateState.zipUrl,
+      '-File', script, '-Repo', GITHUB_REPO, '-ZipUrl', updateState.zipUrl, '-RunId', runId,
     ], { detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();
     logEvent('system', '', `觸發伺服器線上更版（目標版本 ${updateState.latestVer || 'main'}）`);
@@ -1101,10 +1108,12 @@ function triggerServerRollback() {
   if (!fs.existsSync(path.join(DATA, 'backup-prev', 'server.js'))) return { ok: false, error: '沒有可還原的備份（還沒更新過）' };
   updateState.updating = true;
   updateState.lastError = '';
+  const runId = 'r' + Date.now().toString(36);
+  writeProgress({ id: runId, kind: 'rollback', phase: 'start', pct: 5, msg: '準備還原…', ok: true, ver: '', at: new Date().toISOString() });
   try {
     const child = spawn('powershell.exe', [
       '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-      '-File', script, '-Rollback',
+      '-File', script, '-Rollback', '-RunId', runId,
     ], { detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();
     logEvent('system', '', '觸發伺服器還原上一版');

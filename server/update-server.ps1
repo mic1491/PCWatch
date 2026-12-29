@@ -4,7 +4,8 @@ param(
     [string]$Repo = 'mic1491/PCWatch',
     [string]$ZipUrl = '',
     [switch]$NoRestart,
-    [switch]$Rollback
+    [switch]$Rollback,
+    [string]$RunId = ''
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -18,6 +19,14 @@ function Log($m) {
     $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m"
     Write-Host $line
     try { Add-Content -Path $logFile -Value $line -Encoding UTF8 } catch {}
+}
+
+$progFile = Join-Path $dataDir 'update-progress.json'
+function Progress($phase, $pct, $msg, $ok = $true, $ver = '') {
+    try {
+        @{ id = $RunId; phase = $phase; pct = $pct; msg = $msg; ok = $ok; ver = $ver; at = (Get-Date).ToString('s') } |
+            ConvertTo-Json -Compress | Set-Content -Path $progFile -Encoding UTF8
+    } catch {}
 }
 
 $backupDir = Join-Path $dataDir 'backup-prev'   # 更新前的「上一版」備份槽（供還原）
@@ -40,6 +49,7 @@ if ($Rollback) {
         if (-not (Test-Path (Join-Path $backupDir 'server.js'))) { throw '沒有可還原的備份（可能還沒更新過）' }
         $bv = ''
         try { $bv = ((Get-Content (Join-Path $backupDir '.ver') -TotalCount 1) -join '').Trim() } catch {}
+        Progress 'apply' 40 '還原上一版中…'
         Log "開始還原上一版$(if ($bv) { "（$bv）" })…"
         $hasTask = $null -ne (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue)
         if ($hasTask -and -not $NoRestart) { Stop-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
@@ -52,9 +62,11 @@ if ($Rollback) {
                 Copy-Item -Path $_.FullName -Destination $dst -Force
             }
         }
-        if ($hasTask) { Restart-ServerAndTray }
+        if ($hasTask) { Progress 'restart' 85 '重新啟動伺服器…'; Restart-ServerAndTray }
+        Progress 'done' 100 "已還原到上一版$(if ($bv) { "（$bv）" })" $true $bv
         Log "還原完成$(if ($bv) { "（$bv）" })。"
     } catch {
+        Progress 'error' 0 "還原失敗：$($_.Exception.Message)" $false
         Log "還原失敗：$($_.Exception.Message)"
         if (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue) { Start-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue }
         exit 1
@@ -68,9 +80,11 @@ $tmpZip = Join-Path $env:TEMP "pcwatch-update-$stamp.zip"
 $tmpDir = Join-Path $env:TEMP "pcwatch-update-$stamp"
 
 try {
+    Progress 'download' 10 '下載新版中…'
     Log "開始更新 PCWatch（來源：$ZipUrl）"
     Invoke-WebRequest -Uri $ZipUrl -OutFile $tmpZip -UseBasicParsing -Headers @{ 'User-Agent' = 'PCWatch-Updater' } -TimeoutSec 120
 
+    Progress 'extract' 35 '解壓縮、驗證中…'
     Log '解壓縮更新檔…'
     Expand-Archive -Path $tmpZip -DestinationPath $tmpDir -Force
     $root = Get-ChildItem -Path $tmpDir -Directory | Select-Object -First 1
@@ -94,8 +108,10 @@ try {
         }
         Set-Content -Path (Join-Path $backupDir '.ver') -Value $curVerNow -Encoding ASCII
         Log "已備份目前版本（$curVerNow）供還原"
+        Progress 'backup' 55 '已備份目前版本，準備套用…'
     } catch { Log "備份目前版本失敗（仍繼續更新）：$($_.Exception.Message)" }
 
+    Progress 'apply' 70 '暫停服務、套用新檔…'
     # 若由排程啟動，先暫停伺服器避免檔案鎖定
     $hasTask = $null -ne (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue)
     if ($hasTask -and -not $NoRestart) {
@@ -136,6 +152,7 @@ try {
     }
 
     if ($hasTask -and -not $NoRestart) {
+        Progress 'restart' 90 '重新啟動伺服器…'
         Log '重新啟動 PCWatch Server 服務…'
         Start-ScheduledTask -TaskName 'PCWatch Server'
         # 一併重啟右下角托盤，否則它的版本號不會刷新（伺服器其實已更新）
@@ -145,8 +162,10 @@ try {
             Start-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
         }
     }
+    Progress 'done' 100 "更新完成，版本 $newVer" $true $newVer
     Log "更新完成（版本：$newVer）。在線學生電腦會在幾分鐘內自動更新到最新版 agent。"
 } catch {
+    Progress 'error' 0 "更新失敗：$($_.Exception.Message)" $false
     Log "更新失敗：$($_.Exception.Message)"
     if (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue) {
         Start-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue
