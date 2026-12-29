@@ -3,7 +3,8 @@
 param(
     [string]$Repo = 'mic1491/PCWatch',
     [string]$ZipUrl = '',
-    [switch]$NoRestart
+    [switch]$NoRestart,
+    [switch]$Rollback
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -17,6 +18,48 @@ function Log($m) {
     $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m"
     Write-Host $line
     try { Add-Content -Path $logFile -Value $line -Encoding UTF8 } catch {}
+}
+
+$backupDir = Join-Path $dataDir 'backup-prev'   # 更新前的「上一版」備份槽（供還原）
+
+function Restart-ServerAndTray {
+    if ($NoRestart) { return }
+    if (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue) {
+        Start-ScheduledTask -TaskName 'PCWatch Server'
+    }
+    if (Get-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue) {
+        Stop-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
+        Start-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
+    }
+}
+
+# ---------- 還原上一版 ----------
+if ($Rollback) {
+    try {
+        if (-not (Test-Path (Join-Path $backupDir 'server.js'))) { throw '沒有可還原的備份（可能還沒更新過）' }
+        $bv = ''
+        try { $bv = ((Get-Content (Join-Path $backupDir '.ver') -TotalCount 1) -join '').Trim() } catch {}
+        Log "開始還原上一版$(if ($bv) { "（$bv）" })…"
+        $hasTask = $null -ne (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue)
+        if ($hasTask -and -not $NoRestart) { Stop-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
+        Get-ChildItem -Path $backupDir -Force | Where-Object { $_.Name -ne '.ver' } | ForEach-Object {
+            $dst = Join-Path $serverDir $_.Name
+            if ($_.PSIsContainer) {
+                New-Item -ItemType Directory -Force -Path $dst | Out-Null
+                Copy-Item -Path (Join-Path $_.FullName '*') -Destination $dst -Recurse -Force
+            } else {
+                Copy-Item -Path $_.FullName -Destination $dst -Force
+            }
+        }
+        if ($hasTask) { Restart-ServerAndTray }
+        Log "還原完成$(if ($bv) { "（$bv）" })。"
+    } catch {
+        Log "還原失敗：$($_.Exception.Message)"
+        if (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue) { Start-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue }
+        exit 1
+    }
+    exit 0
 }
 
 if (-not $ZipUrl) { $ZipUrl = "https://github.com/$Repo/archive/refs/heads/main.zip" }
@@ -38,6 +81,20 @@ try {
 
     $newVer = ((Get-Content (Join-Path $srcServer 'agent-dist\version.txt') -TotalCount 1) -join '').Trim()
     Log "驗證通過，準備套用版本：$newVer"
+
+    # 套用前先備份目前版本（供「還原上一版」）
+    try {
+        $curVerNow = ''
+        $curVerFile = Join-Path $serverDir 'agent-dist\version.txt'
+        if (Test-Path $curVerFile) { $curVerNow = ((Get-Content $curVerFile -TotalCount 1) -join '').Trim() }
+        if (Test-Path $backupDir) { Remove-Item $backupDir -Recurse -Force -ErrorAction SilentlyContinue }
+        New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+        Get-ChildItem -Path $serverDir -Force | Where-Object { $_.Name -ne 'data' } | ForEach-Object {
+            Copy-Item -Path $_.FullName -Destination (Join-Path $backupDir $_.Name) -Recurse -Force
+        }
+        Set-Content -Path (Join-Path $backupDir '.ver') -Value $curVerNow -Encoding ASCII
+        Log "已備份目前版本（$curVerNow）供還原"
+    } catch { Log "備份目前版本失敗（仍繼續更新）：$($_.Exception.Message)" }
 
     # 若由排程啟動，先暫停伺服器避免檔案鎖定
     $hasTask = $null -ne (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue)

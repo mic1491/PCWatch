@@ -802,7 +802,7 @@ async function api(req, res, url) {
   }
   if (p === '/api/update' && req.method === 'GET') {
     const vm = versionMeta();
-    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate !== false });
+    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate !== false, ...backupInfo() });
   }
   if (p === '/api/update/check' && req.method === 'POST') {
     await checkGithubUpdate({ autoApply: false });
@@ -813,6 +813,11 @@ async function api(req, res, url) {
     const r = triggerServerUpdate();
     if (!r.ok) return send(res, 400, { error: r.error });
     return send(res, 200, { ok: true, msg: '已開始更新伺服器，請稍候約 15～30 秒後重新整理頁面' });
+  }
+  if (p === '/api/update/rollback' && req.method === 'POST') {
+    const r = triggerServerRollback();
+    if (!r.ok) return send(res, 400, { error: r.error });
+    return send(res, 200, { ok: true, msg: '已開始還原上一版，請稍候約 15～30 秒後重新整理頁面' });
   }
   if (p === '/api/update/settings' && req.method === 'POST') {
     const b = await readJson(req);
@@ -1064,6 +1069,37 @@ function triggerServerUpdate() {
     updateState.lastError = e.message;
     return { ok: false, error: e.message };
   }
+}
+function triggerServerRollback() {
+  if (updateState.updating) return { ok: false, error: '更新正在進行中' };
+  const script = path.join(__dirname, 'update-server.ps1');
+  if (!fs.existsSync(script)) return { ok: false, error: '找不到 update-server.ps1' };
+  if (process.platform !== 'win32') return { ok: false, error: '還原腳本僅支援 Windows 伺服器' };
+  if (!fs.existsSync(path.join(DATA, 'backup-prev', 'server.js'))) return { ok: false, error: '沒有可還原的備份（還沒更新過）' };
+  updateState.updating = true;
+  updateState.lastError = '';
+  try {
+    const child = spawn('powershell.exe', [
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+      '-File', script, '-Rollback',
+    ], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.unref();
+    logEvent('system', '', '觸發伺服器還原上一版');
+    return { ok: true };
+  } catch (e) {
+    updateState.updating = false;
+    updateState.lastError = e.message;
+    return { ok: false, error: e.message };
+  }
+}
+function backupInfo() {
+  try {
+    const bp = path.join(DATA, 'backup-prev');
+    if (!fs.existsSync(path.join(bp, 'server.js'))) return { hasBackup: false, backupVer: '' };
+    let v = '';
+    try { v = fs.readFileSync(path.join(bp, '.ver'), 'utf8').trim(); } catch {}
+    return { hasBackup: true, backupVer: v };
+  } catch { return { hasBackup: false, backupVer: '' }; }
 }
 async function checkGithubUpdate({ autoApply = false } = {}) {
   updateState.lastError = '';

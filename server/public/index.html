@@ -988,6 +988,7 @@ async function loadSetup() {
         <span>GitHub 有新版時自動更新伺服器（每 6 小時背景檢查一次；伺服器更新後，所有學生端會自動跟著更新）</span>
       </label>
       <div id="updMsg" class="muted" style="margin-top:6px"></div>
+      <div id="updBackup" class="muted" style="margin-top:6px"></div>
     </div>
     <p id="agentUpd" class="muted"></p>
     <p class="muted">免裝 Git，更新時會自動保留 <code>data\\</code> 內的密碼、紀錄與設定檔。也可以隨時在伺服器雙擊 <code>server\\更新.bat</code> 手動更新。發新版時只需更新 <code>version.txt</code> 第一行版號並推送至 GitHub。</p>
@@ -1036,6 +1037,22 @@ async function loadSetup() {
       el.textContent = `目前版本：${u.curVer || '—'}（尚未檢查 GitHub）`;
     }
     if (u.lastError) $('#updMsg').textContent = '檢查失敗：' + u.lastError;
+    window.__updCurVer = u.curVer || window.__updCurVer;
+    const bk = $('#updBackup');
+    if (bk) {
+      if (u.hasBackup) {
+        bk.innerHTML = `上一版備份：<b>${esc(u.backupVer || '(未知版本)')}</b> <button class="mini" id="updRollback" style="margin-left:6px">還原上一版</button>`;
+        const rb = $('#updRollback');
+        if (rb) rb.onclick = async () => {
+          if (!confirm(`確定要還原到上一版 ${u.backupVer || ''}？\n伺服器會重啟約 15～30 秒，設定與紀錄都會保留。`)) return;
+          $('#updMsg').textContent = '正在還原上一版…';
+          try { const r = await api('/api/update/rollback', {}); $('#updMsg').textContent = r.msg || '已開始還原，請稍候重新整理'; }
+          catch (e) { $('#updMsg').textContent = '失敗：' + e.message; }
+        };
+      } else {
+        bk.textContent = '尚無備份（第一次線上更新後就會自動建立，之後才能一鍵還原）';
+      }
+    }
   }
   api('/api/update').then(renderUpd).catch(() => {});
   $('#updCheck').onclick = async () => {
