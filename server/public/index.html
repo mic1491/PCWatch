@@ -109,6 +109,28 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .pc .alert{flex:none;background:linear-gradient(135deg,#ef4444,#f97316);color:#fff;border-radius:999px;font-size:11px;padding:2px 8px;font-weight:700;box-shadow:0 2px 8px rgba(239,68,68,.4)}
 .group-h{font-weight:800;color:var(--ink);margin:22px 0 11px;font-size:17px;letter-spacing:-.3px;display:flex;align-items:center;gap:9px}
 .group-h::before{content:"";width:5px;height:18px;border-radius:3px;background:linear-gradient(#6067ee,#4f46e5)}
+.gcount{font-size:12.5px;font-weight:600;color:var(--sub)}
+.vsw{display:flex;background:#e2e5ee;border-radius:12px;padding:3px}
+.vsw button{border:0;background:transparent;color:var(--sub);padding:5px 12px;border-radius:9px;font-size:13.5px;white-space:nowrap}
+.vsw button.on{background:#fff;color:var(--brand2);box-shadow:0 1px 4px rgba(23,31,56,.12)}
+.plist{table-layout:fixed;background:#fff;border:1px solid var(--line);border-collapse:separate;border-spacing:0;border-radius:14px;overflow:hidden;box-shadow:var(--sh)}
+.plist th,.plist td{padding:6px 10px;font-size:13px;line-height:1.4;vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plist th{position:static}
+.plist td.num{font-size:12px}
+.plist tbody tr{cursor:pointer}
+.plist tbody tr:hover td{background:#f3f4fc}
+.plist tr.sel td{background:var(--brandsoft)}
+.plist tr.offline td{color:var(--sub);background:#fafbfd}
+.plist .ck input{display:block;margin:0}
+.plist .ln .dot{display:inline-block;margin:0 9px 0 4px;vertical-align:1px}
+.plist .ln .dot.on{box-shadow:none}
+.lidle{color:#b7791f;font-weight:600}
+.lp{display:flex;align-items:center;gap:7px;font-variant-numeric:tabular-nums}
+.lp i{flex:1;height:6px;background:#eef1f8;border-radius:99px;overflow:hidden}
+.lp b{display:block;height:100%;border-radius:99px;background:var(--brand)}
+.lp b.hi{background:var(--bad)}
+@media(max-width:1100px){.plist .h1{display:none}}
+@media(max-width:760px){.plist .h2{display:none}}
 .batch{position:fixed;left:calc(50% + var(--sideW)/2);bottom:22px;transform:translateX(-50%);background:#273244;color:#fff;border-radius:999px;padding:9px 12px 9px 20px;display:none;gap:7px;align-items:center;box-shadow:0 12px 34px rgba(38,48,67,.4);z-index:6}
 .batch.show{display:flex}
 .batch{white-space:nowrap;width:max-content;max-width:calc(100vw - 24px);overflow-x:auto}
@@ -233,6 +255,7 @@ canvas{width:100%;height:220px;background:var(--card);border:1px solid var(--lin
       <label><input type="checkbox" id="onlyOnline"> 只顯示在線</label>
       <div class="chips" id="groups"></div>
       <span class="sp" style="flex:1"></span>
+      <div class="vsw" id="vsw" role="group" aria-label="顯示方式"><button data-v="card">▦ 卡片</button><button data-v="list">☰ 條列</button></div>
       <button id="selAll">全選</button>
     </div>
     <div id="grid"></div>
@@ -334,6 +357,7 @@ canvas{width:100%;height:220px;background:var(--card);border:1px solid var(--lin
 
 <div class="batch" id="batch">
   <span id="batchN"></span>
+  <button data-b="group">設定群組</button>
   <button data-b="message">傳訊息</button>
   <button data-b="lock">鎖定</button>
   <button data-b="restart" class="danger">重新開機</button>
@@ -472,7 +496,41 @@ function card(m) {
     <div class="net">↓ ${fmtB(m.rx)}　↑ ${fmtB(m.tx)}</div>` : ''}
   </div>`;
 }
+// 條列式：一台一行，台數多時用。沒手動選過的話，超過 24 台自動用條列
+function viewMode() { let v = ''; try { v = localStorage.getItem('pcwView') || ''; } catch {} return v || (machines.length > 24 ? 'list' : 'card'); }
+function row(m) {
+  const cpu = m.cpu ?? 0, mem = m.mem ?? 0, idle = m.online && m.idle != null && m.idle >= 300;
+  const pct = (v, hi) => m.online ? `<span class="lp"><i><b class="${v > hi ? 'hi' : ''}" style="width:${v}%"></b></i>${v}%</span>` : '';
+  return `<tr class="${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}">
+    <td class="ck"><input type="checkbox" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></td>
+    <td class="ln" title="${esc(m.name)}"><span class="dot ${m.online ? 'on' : ''}"></span><b>${esc(m.label || m.name)}</b>${m.alerts ? ` <span class="tag kill">⚠ ${m.alerts}</span>` : ''}</td>
+    <td>${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : '離線 · ' + ago(m.lastSeen)}</td>
+    <td class="h1">${esc(m.ip)}</td>
+    <td class="lf h1" title="${esc(m.fg)}">${m.online ? esc(m.fg || '—') : ''}${idle ? ` <span class="lidle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</td>
+    <td>${pct(cpu, 85)}</td><td class="h2">${pct(mem, 90)}</td>
+    <td class="num h1">${m.online ? `↓ ${fmtB(m.rx)}  ↑ ${fmtB(m.tx)}` : ''}</td></tr>`;
+}
+const LIST_HEAD = '<table class="plist"><colgroup><col style="width:42px"><col style="width:18%"><col style="width:12%"><col class="h1" style="width:118px"><col class="h1"><col style="width:112px"><col class="h2" style="width:112px"><col class="h1" style="width:192px"></colgroup><thead><tr><th></th><th>電腦</th><th>使用者</th><th class="h1">IP</th><th class="h1">目前視窗</th><th>CPU</th><th class="h2">記憶體</th><th class="num h1">流量</th></tr></thead><tbody>';
+function groupHead(g) {
+  const ms = visible().filter((m) => m.group === g);
+  return `<div class="group-h">${esc(g || '未分組')}<span class="gcount">在線 ${ms.filter((m) => m.online).length}／${ms.length}</span><button class="mini" data-gsel="${esc(g)}">${ms.every((m) => selected.has(m.id)) ? '取消選取' : '選取整組'}</button></div>`;
+}
+async function setGroupFor(ids) {
+  if (!ids.length) return;
+  const gs = [...new Set(machines.map((m) => m.group).filter(Boolean))].sort();
+  const g = prompt(`把 ${ids.length} 台電腦放進哪個群組？${gs.length ? '\n現有群組：' + gs.join('、') : ''}\n（輸入新名稱會建立新群組，留空＝移出群組）`, gs.length === 1 ? gs[0] : '');
+  if (g === null) return;
+  try {
+    for (const id of ids) await api('/api/meta', { id, group: g.trim() });
+    toast(g.trim() ? `已把 ${ids.length} 台放進「${g.trim()}」` : `已把 ${ids.length} 台移出群組`);
+    selected.clear();
+  } catch (e) { toast('設定群組失敗：' + e.message); }
+  await refresh();
+}
 function renderGrid() {
+  if (group && !machines.some((m) => m.group === group)) group = '';
+  const asList = viewMode() === 'list', open = asList ? LIST_HEAD : '<div class="grid">', shut = asList ? '</tbody></table>' : '</div>';
+  $$('#vsw button').forEach((b) => b.classList.toggle('on', b.dataset.v === (asList ? 'list' : 'card')));
   renderGroups();
   const list = visible().sort((a, b) => (a.group || '~').localeCompare(b.group || '~', 'zh-Hant') || (a.label || a.name).localeCompare(b.label || b.name, 'zh-Hant', { numeric: true }));
   let html = '';
@@ -481,11 +539,11 @@ function renderGrid() {
   else {
     let cur = null;
     for (const m of list) {
-      if (!group && m.group !== cur && machines.some((x) => x.group)) { if (cur !== null) html += '</div>'; cur = m.group; html += `<div class="group-h">${esc(m.group || '未分組')}</div><div class="grid">`; }
-      else if (cur === null) { cur = m.group; html += '<div class="grid">'; }
-      html += card(m);
+      if (!group && m.group !== cur && machines.some((x) => x.group)) { if (cur !== null) html += shut; cur = m.group; html += groupHead(m.group) + open; }
+      else if (cur === null) { cur = m.group; html += open; }
+      html += asList ? row(m) : card(m);
     }
-    html += '</div>';
+    html += shut;
   }
   const on = machines.filter((m) => m.online);
   const total = machines.length, online = on.length, off = total - online;
@@ -506,8 +564,11 @@ function renderGrid() {
 }
 $('#q').oninput = renderGrid;
 $('#onlyOnline').onchange = renderGrid;
+$('#vsw').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; try { localStorage.setItem('pcwView', b.dataset.v); } catch {} renderGrid(); };
 $('#grid').onclick = (e) => {
-  const c = e.target.closest('.pc'); if (!c) return;
+  const gb = e.target.closest('[data-gsel]');
+  if (gb) { const v = visible().filter((m) => m.group === gb.dataset.gsel), all = v.every((m) => selected.has(m.id)); v.forEach((m) => (all ? selected.delete(m.id) : selected.add(m.id))); renderGrid(); return; }
+  const c = e.target.closest('[data-id]'); if (!c) return;
   const id = c.dataset.id;
   if (e.target.matches('input[type=checkbox]')) { e.target.checked ? selected.add(id) : selected.delete(id); renderGrid(); return; }
   openDrawer(id);
@@ -536,6 +597,7 @@ async function command(ids, type, nameForConfirm) {
 }
 $('#batch').onclick = (e) => {
   const b = e.target.closest('[data-b]'); if (!b) return;
+  if (b.dataset.b === 'group') return setGroupFor([...selected]);
   if (b.dataset.b === 'clear') { selected.clear(); renderGrid(); return; }
   command([...selected], b.dataset.b);
 };
