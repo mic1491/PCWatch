@@ -43,6 +43,9 @@ if ($Server -notmatch '^https?://[^\s/]+') { Write-Host "伺服器網址看起�
 if ($Key.Length -lt 16) { Write-Host '金鑰看起來不對（太短）。' -ForegroundColor Red; exit 1 }
 
 # ---------- 先確認連得到伺服器 ----------
+# 伺服器用自簽憑證走 https 時也要能連（和 agent 一樣）
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+if ($Server -like 'https:*') { [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true } }
 $reachable = $true
 try { Invoke-WebRequest -Uri "$Server/" -UseBasicParsing -TimeoutSec 5 | Out-Null } catch { $reachable = $false }
 
@@ -208,11 +211,40 @@ if (-not $SkipVnc -and $VncPass) {
     Write-Host '（設定.txt 未包含 vncpass，已跳過 UltraVNC 安裝。請從看板重新下載 設定.txt 以啟用一鍵安裝 UltraVNC。）' -ForegroundColor Yellow
 }
 
+# ---------- 確認真的出現在看板上（不是只看檔案有沒有裝好） ----------
 Write-Host ''
+$extra = if ($vncOk) { '（含 UltraVNC 遠端控制）' } else { '' }
+$seen = $null
 if ($reachable) {
-    $extra = if ($vncOk) { '（含 UltraVNC 遠端控制）' } else { '' }
-    Write-Host "安裝完成$extra，已連上 $Server。這台電腦（$env:COMPUTERNAME）幾秒內會出現在看板上。" -ForegroundColor Green
+    Write-Host '正在確認這台有沒有出現在看板上，最多等 60 秒…' -ForegroundColor Cyan
+    for ($i = 0; $i -lt 20 -and -not ($seen -and $seen.seen); $i++) {
+        Start-Sleep -Seconds 3
+        try { $seen = Invoke-RestMethod -Uri "$Server/api/agent/seen?name=$([Uri]::EscapeDataString($env:COMPUTERNAME))" -Headers @{ 'X-Agent-Key' = $Key } -UseBasicParsing -TimeoutSec 5 }
+        catch { $code = 0; try { $code = [int]$_.Exception.Response.StatusCode } catch {}; if ($code -eq 401) { $seen = [pscustomobject]@{ bad = $true }; break }; if ($code -eq 404) { $seen = [pscustomobject]@{ old = $true }; break } }
+    }
+}
+if ($seen -and $seen.seen) {
+    Write-Host "安裝完成$extra，這台已經出現在看板上。" -ForegroundColor Green
+    Write-Host "  名稱：$env:COMPUTERNAME　群組：$(if ($seen.group) { $seen.group } else { '未分組' })"
+    Write-Host '  看板上找不到的話：群組要選「全部」，「只顯示在線」不要勾。'
+    if ($seen.dup) { Write-Host "  注意：$($seen.dup)" -ForegroundColor Yellow }
+} elseif ($seen -and $seen.old) {
+    Write-Host "安裝完成$extra，但伺服器版本較舊，沒辦法確認這台有沒有出現，請到看板看。" -ForegroundColor Yellow
 } else {
-    Write-Host "安裝完成，但現在連不到 $Server。" -ForegroundColor Yellow
-    Write-Host '程式會自己每隔一段時間重試。請檢查：伺服器有沒有開、IP 對不對、防火牆或 VLAN 有沒有擋 8787 埠。' -ForegroundColor Yellow
+    Write-Host '檔案已經裝好，但這台還沒出現在看板上。' -ForegroundColor Red
+    $rep = @("PCWatch 安裝檢查 $(Get-Date -Format 'yyyy-MM-dd HH:mm')", "電腦：$env:COMPUTERNAME", "伺服器：$Server")
+    if (-not $reachable) { $rep += '原因：連不到伺服器。請檢查伺服器有沒有開、IP 對不對、防火牆或 VLAN 有沒有擋。' }
+    elseif ($seen -and $seen.bad) { $rep += '原因：金鑰不對。請從看板重新下載學生安裝包。' }
+    else {
+        $p = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*PCWatch\agent.ps1*' }
+        $ti = Get-ScheduledTaskInfo -TaskName $task -ErrorAction SilentlyContinue
+        $rep += "程式執行中：$([bool]$p)", "排程狀態：$((Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).State)，結果代碼：$(if ($ti) { '0x{0:X}' -f [int64]$ti.LastTaskResult })"
+        try { $rep += "智慧應用程式控制：$((Get-MpComputerStatus -ErrorAction Stop).SmartAppControlState)" } catch {}
+        try { $rep += "防毒：$((@(Get-CimInstance -Namespace root\SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop | ForEach-Object { $_.displayName })) -join '、')" } catch {}
+        $rep += '紀錄最後幾行：'
+        try { $rep += @(Get-Content -LiteralPath (Join-Path $dir 'agent.log') -Tail 12 -Encoding UTF8 -ErrorAction Stop) } catch { $rep += '（沒有紀錄檔，程式可能一啟動就被擋下）' }
+    }
+    $rep | ForEach-Object { Write-Host "  $_" }
+    try { $rep -join "`r`n" | Set-Clipboard; Write-Host '以上內容已經複製，可以直接貼給管理員（不含金鑰）。' -ForegroundColor Yellow } catch {}
+    Write-Host '程式仍會每隔一段時間自己重試。'
 }

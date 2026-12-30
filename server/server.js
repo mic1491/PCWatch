@@ -530,7 +530,13 @@ async function agentSync(req, res) {
     m = state.machines[id] = { id, name: str(b.name, 64), label: '', group: '', firstSeen: now };
     addAlert(id, 'new', '新電腦加入：' + m.name, {}, 0);
   }
-  m.name = str(b.name, 64) || m.name;
+  // 同一個識別碼一直換名稱 = 有兩台電腦識別碼一樣，會互相蓋掉，看板上只看得到一台
+  const nm = str(b.name, 64);
+  if (nm && m.name && nm !== m.name) {
+    const D = getLive(id); D.flips = (D.flips || []).filter((x) => now - x.at < 300000); D.flips.push({ at: now, a: m.name, b: nm });
+    if (D.flips.length >= 3) { D.dup = { at: now, names: [m.name, nm] }; addAlert(id, 'new', `有兩台電腦的識別碼相同，看板只會顯示一台：${m.name}、${nm}`, { proc: 'dup' }, 3600000); }
+  }
+  m.name = nm || m.name;
   if (b.av) m.agentVer = str(b.av, 20);
   const gone = now - (m.lastSeen || 0) > 180000;
   m.lastSeen = now;
@@ -789,6 +795,15 @@ async function api(req, res, url) {
     if (!fs.existsSync(fp)) return send(res, 404, { error: 'file gone' });
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': pkg.size });
     return fs.createReadStream(fp).pipe(res);
+  }
+  if (p === '/api/agent/seen') {   // 安裝程式用來確認這台有沒有真的連上來
+    if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
+    const n = str(url.searchParams.get('name'), 64).toLowerCase(), t = Date.now();
+    for (const m of Object.values(state.machines)) {
+      const d = (live.get(m.id) || {}).dup, dup = d && t - d.at < 300000 && d.names.find((x) => x.toLowerCase() !== n);
+      if (t - (m.lastSeen || 0) < 30000 && (String(m.name).toLowerCase() === n || (dup && d.names.some((x) => x.toLowerCase() === n)))) return send(res, 200, { seen: true, group: m.group || '', dup: dup ? `這台和「${dup}」的識別碼相同，看板上會互相蓋掉` : '' });
+    }
+    return send(res, 200, { seen: false });
   }
   if (p === '/api/agent/secret') {
     if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
