@@ -436,10 +436,14 @@ function summary(m, now) {
   const nics = (Array.isArray(inv.nics) ? inv.nics : []).filter((n) => n && typeof n === 'object');
   const nic = nics.find((n) => n.ip) || nics[0] || {};
   const seen = L.ip || m.lastIp || '';
+  // C 槽：優先用即時回報，舊 agent 或離線時用盤點資料
+  const dk = Number(s.cSize) > 0 ? { size: s.cSize, free: s.cFree } : (Array.isArray(inv.disks) ? inv.disks : []).find((x) => x && /^c:/i.test(x.d)) || {};
+  const cSize = Number(dk.size) || 0, cFree = Math.min(Math.max(Number(dk.free) || 0, 0), cSize);
   const own = [str(s.lan, 40), ...nics.filter((n) => !n.status || /^up$/i.test(n.status)).flatMap((n) => String(n.ip || '').split(/[\s,;]+/))].filter(Boolean);
   return {
     id: m.id, name: m.name, label: m.label || '', group: m.group || '',
     ips: ipList(seen, own),
+    c: cSize > 0 ? { size: Math.round(cSize), free: Math.round(cFree * 10) / 10, used: Math.round((1 - cFree / cSize) * 100) } : null,
     online: now - (m.lastSeen || 0) < ONLINE_MS, lastSeen: m.lastSeen || 0,
     ip: L.ip || m.lastIp || '', mac: nic.mac || '', user: s.user || '',
     cpu: s.cpu, mem: s.memTotal ? Math.round((s.memUsed / s.memTotal) * 100) : null,

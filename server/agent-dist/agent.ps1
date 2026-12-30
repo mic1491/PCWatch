@@ -195,7 +195,11 @@ function Get-Stat {
     $load = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
     $user = ''
     try { $user = [string](Get-CimInstance Win32_ComputerSystem).UserName } catch {}
+    $cs = 0; $cf = 0
+    try { $di = New-Object IO.DriveInfo('C'); $cs = [math]::Round($di.TotalSize / 1GB, 1); $cf = [math]::Round($di.TotalFreeSpace / 1GB, 1) } catch {}
     return @{
+        cSize    = $cs
+        cFree    = $cf
         cpu      = [int]$load
         memTotal = [math]::Round($os.TotalVisibleMemorySize / 1024)
         memUsed  = [math]::Round(($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) / 1024)

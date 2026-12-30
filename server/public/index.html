@@ -101,6 +101,10 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .bar i{display:block;height:7px;background:#eef1f8;border-radius:999px;overflow:hidden;margin-top:4px}
 .bar i b{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#6d75f0,#4f46e5)}
 .bars .bar:nth-child(2) i b{background:linear-gradient(90deg,#a78bfa,#8b5cf6)}
+.cbar{display:flex;flex-wrap:wrap;justify-content:space-between;margin-top:9px;font-size:12px;color:var(--sub)}
+.cbar i{flex:0 0 100%}
+.cbar i b{background:linear-gradient(90deg,#5eead4,#14b8a6)}
+.cbar .low,.plist .low{color:#dc2626;font-weight:700}
 .bar i b.hi{background:linear-gradient(90deg,#f97316,#ef4444)!important}
 .pc .net{font-size:12px;color:var(--sub);margin-top:8px;font-variant-numeric:tabular-nums}
 .pc .fg{font-size:12.5px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
@@ -131,6 +135,7 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .lp i{flex:1;height:6px;background:#eef1f8;border-radius:99px;overflow:hidden}
 .lp b{display:block;height:100%;border-radius:99px;background:var(--brand)}
 .lp b.hi{background:var(--bad)}
+@media(max-width:1480px){.plist .h0{display:none}}
 @media(max-width:1100px){.plist .h1{display:none}}
 @media(max-width:760px){.plist .h2{display:none}}
 .batch{position:fixed;left:calc(50% + var(--sideW)/2);bottom:22px;transform:translateX(-50%);background:#273244;color:#fff;border-radius:999px;padding:9px 12px 9px 20px;display:none;gap:7px;align-items:center;box-shadow:0 12px 34px rgba(38,48,67,.4);z-index:6}
@@ -527,6 +532,10 @@ function visible() {
 const multiIp = (m) => (m.ips || []).length > 1;
 const ipTags = (m) => m.ips.map((x) => `<span class="ipl"><i>${esc(x.t)}</i>${esc(x.ip)}</span>`).join('');
 const ipPlain = (m) => (multiIp(m) ? m.ips.map((x) => `${x.t} ${x.ip}`).join(' · ') : m.ip);
+// C 槽：剩不到 10% 或 10 GB 標紅
+const cLow = (c) => c.free < 10 || c.used > 90;
+const cBar = (c) => `<div class="bar cbar" title="C 槽已用 ${c.used}%"><span>C 槽</span><span class="${cLow(c) ? 'low' : ''}">剩 ${gb(c.free)} / ${c.size} GB</span><i><b class="${cLow(c) ? 'hi' : ''}" style="width:${c.used}%"></b></i></div>`;
+const gb = (v) => (v >= 10 ? Math.round(v) : v);
 function card(m) {
   const cpu = m.cpu ?? 0, mem = m.mem ?? 0;
   return `<div class="pc ${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}">
@@ -535,7 +544,8 @@ function card(m) {
     ${multiIp(m) ? `${m.label ? `<div class="meta">${esc(m.name)}</div>` : ''}<div class="meta ips">${ipTags(m)}</div>` : `<div class="meta">${esc(m.ip)}${m.label ? ' · ' + esc(m.name) : ''}</div>`}
     ${m.online ? `<div class="fg" title="${esc(m.fg)}"><i class="win"></i>${m.fg ? esc(m.fg) : '<span class="muted">—</span>'}${m.idle != null && m.idle >= 300 ? ` <span class="idle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</div>
     <div class="bars"><div class="bar">CPU ${cpu}%<i><b class="${cpu > 85 ? 'hi' : ''}" style="width:${cpu}%"></b></i></div><div class="bar">記憶體 ${mem}%<i><b class="${mem > 90 ? 'hi' : ''}" style="width:${mem}%"></b></i></div></div>
-    <div class="net">↓ ${fmtB(m.rx)}　↑ ${fmtB(m.tx)}</div>` : ''}
+    ${m.c ? cBar(m.c) : ''}
+    <div class="net">↓ ${fmtB(m.rx)}　↑ ${fmtB(m.tx)}</div>` : m.c ? cBar(m.c) : ''}
   </div>`;
 }
 // 條列式：一台一行，台數多時用。沒手動選過的話，超過 24 台自動用條列
@@ -549,10 +559,10 @@ function row(m) {
     <td>${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : '離線 · ' + ago(m.lastSeen)}</td>
     <td class="h1 ips" title="${esc(ipPlain(m))}">${multiIp(m) ? ipTags(m) : esc(m.ip)}</td>
     <td class="lf h1" title="${esc(m.fg)}">${m.online ? esc(m.fg || '—') : ''}${idle ? ` <span class="lidle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</td>
-    <td>${pct(cpu, 85)}</td><td class="h2">${pct(mem, 90)}</td>
-    <td class="num h1">${m.online ? `↓ ${fmtB(m.rx)}  ↑ ${fmtB(m.tx)}` : ''}</td></tr>`;
+    <td>${pct(cpu, 85)}</td><td class="h2">${pct(mem, 90)}</td><td class="h2">${m.c ? `<span class="${cLow(m.c) ? 'low' : ''}" title="共 ${m.c.size} GB，已用 ${m.c.used}%">剩 ${gb(m.c.free)} GB</span>` : ''}</td>
+    <td class="num h0">${m.online ? `↓ ${fmtB(m.rx)}  ↑ ${fmtB(m.tx)}` : ''}</td></tr>`;
 }
-const LIST_HEAD = '<table class="plist"><colgroup><col style="width:42px"><col style="width:18%"><col style="width:12%"><col class="h1" style="width:158px"><col class="h1"><col style="width:112px"><col class="h2" style="width:112px"><col class="h1" style="width:192px"></colgroup><thead><tr><th></th><th>電腦</th><th>使用者</th><th class="h1">IP</th><th class="h1">目前視窗</th><th>CPU</th><th class="h2">記憶體</th><th class="num h1">流量</th></tr></thead><tbody>';
+const LIST_HEAD = '<table class="plist"><colgroup><col style="width:42px"><col style="width:16%"><col style="width:12%"><col class="h1" style="width:156px"><col class="h1"><col style="width:100px"><col class="h2" style="width:100px"><col class="h2" style="width:90px"><col class="h0" style="width:186px"></colgroup><thead><tr><th></th><th>電腦</th><th>使用者</th><th class="h1">IP</th><th class="h1">目前視窗</th><th>CPU</th><th class="h2">記憶體</th><th class="h2">C 槽</th><th class="num h0">流量</th></tr></thead><tbody>';
 function groupHead(g) {
   const ms = visible().filter((m) => m.group === g);
   return `<div class="group-h">${esc(g || '未分組')}<span class="gcount">在線 ${ms.filter((m) => m.online).length}／${ms.length}</span><button class="mini" data-gsel="${esc(g)}">${ms.every((m) => selected.has(m.id)) ? '取消選取' : '選取整組'}</button></div>`;
