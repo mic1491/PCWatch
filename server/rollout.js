@@ -40,7 +40,8 @@ module.exports = function rollout(ctx) {
     }
     if (T && T.st === 'wait' && now - T.at > 30 * 60000) { T.st = 'fail'; T.done = now; touch(); }
     if (/^test-/.test(bad)) return;
-    if (!bad) { if (m.updBad) { delete m.updBad; touch(); } return; }
+    // 開機會還原的電腦，重開後不記得自己失敗過，所以要真的更新成功（或又有更新的版本）才清掉
+    if (!bad) { if (m.updBad && (m.agentVer === m.updBad.ver || m.updBad.ver !== vers(k))) { delete m.updBad; touch(); } return; }
     if (m.updBad && m.updBad.ver === bad) return;
     m.updBad = { ver: bad, why, at: now }; delete m.updRetry; touch();
     addAlert(m.id, 'update', `${label(m)} 更新到 ${bad} 失敗，已自動退回 ${m.agentVer || '舊版'}${why ? `（${why}）` : ''}`, { proc: bad }, 0);

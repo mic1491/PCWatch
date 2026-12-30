@@ -24,3 +24,13 @@ jobs:
       - run: node test/run.mjs
       - name: 真的安裝、更新、弄壞、復原
         run: node test/windows-real.mjs
+  windows-upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: 從上一個正式版升級
+        run: node test/windows-upgrade.mjs

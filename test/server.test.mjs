@@ -31,6 +31,7 @@ test('分批更新', async (t) => {
   await t.test('試用電腦退回：不再更新、有警示、提醒不要放行', async () => {
     assert.equal((await S.sync('a', { upd: { guard: true, bad: VER, why: '更新後連不上看板' } })).av, undefined);
     const st = await S.api('/api/state'); assert.ok(st.warn.some((w) => /先不要放給全部/.test(w.text))); assert.equal(st.unacked >= 1, true);
+    assert.equal((await S.sync('a')).av, undefined, '開機還原後忘記失敗過，也不能再裝');
     await S.api('/api/rollout/retry', { id: 'a' });
     const r = await S.sync('a', { upd: { guard: true, bad: VER, why: 'x' } }); assert.equal(r.av, VER); assert.equal(r.avRetry, true);
   });
