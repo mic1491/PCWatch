@@ -1,11 +1,11 @@
-﻿# PCWatch 除錯：收集這台電腦的安裝狀況，傳回看板。只讀取，不修改任何設定，也不傳金鑰
+﻿# PCWatch 除錯：收集這台電腦的安裝狀況，傳回看板。不修改設定，不傳金鑰；主程式沒在跑時會試著啟動它
 & {
     $post = '__POST__'
     $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
     $o = New-Object Collections.ArrayList
     $add = { param($k, $v) $t = "${k}：$v"; [void]$o.Add($t); Write-Host "  $t" }
     $try = { param($k, $f) try { & $add $k (& $f) } catch { & $add $k "讀不到（$($_.Exception.Message)）" } }
-    Write-Host 'PCWatch 除錯，檢查中，約需 30 秒…' -ForegroundColor Cyan
+    Write-Host 'PCWatch 除錯，檢查中，約需 1 分鐘…' -ForegroundColor Cyan
     $dir = Join-Path $env:ProgramData 'PCWatch'
     & $add '電腦名稱' $env:COMPUTERNAME
     $admin = $false; try { $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch {}
@@ -39,17 +39,16 @@
     & $add 'agent 執行中' $(if ($run.Count) { "是，$($run.Count) 個，從 $($run[0].CreationDate) 開始" } else { '否' })
     & $try '智慧應用程式控制' { (Get-MpComputerStatus -ErrorAction Stop).SmartAppControlState }
     & $try '防毒' { (@(Get-CimInstance -Namespace root\SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop | ForEach-Object { $_.displayName })) -join '、' }
-    & $try '防毒最近擋下的 PCWatch 檔案' { $h = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { "$($_.Resources)" -match 'PCWatch' } | Select-Object -First 3 | ForEach-Object { "$($_.InitialDetectionTime) $($_.Resources)" }); if ($h.Count) { $h -join '；' } else { '沒有' } }
-    # 裝了但沒在跑：直接跑 12 秒，看它說什麼
+    & $try '防毒最近擋下的 PCWatch 檔案' { $h = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { "$($_.Resources)" -match 'PCWatch' } | Select-Object -First 3 | ForEach-Object { $d = $_; $n = ''; try { $n = (Get-MpThreat -ErrorAction Stop | Where-Object { $_.ThreatID -eq $d.ThreatID } | Select-Object -First 1).ThreatName } catch {}; "$($d.InitialDetectionTime) $n $($d.Resources)" }); if ($h.Count) { $h -join '；' } else { '沒有' } }
+    # 裝了但沒在跑：請 Windows 啟動它，再看有沒有活著
     if ($admin -and -not $run.Count -and (Test-Path (Join-Path $dir 'agent.ps1'))) {
-        try {
-            $f1 = Join-Path $env:TEMP 'pcw-out.txt'; $f2 = Join-Path $env:TEMP 'pcw-err.txt'
-            $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$dir\agent.ps1`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput $f1 -RedirectStandardError $f2
-            $dead = $p.WaitForExit(12000); if (-not $dead) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
-            & $add '試著直接執行 agent' $(if ($dead) { '一啟動就結束了' } else { '可以跑，12 秒後由除錯程式關掉' })
-            foreach ($f in $f1, $f2) { $x = (Get-Content $f -Raw -ErrorAction SilentlyContinue); if ($x) { [void]$o.Add($x.Substring(0, [math]::Min(4000, $x.Length))) }; Remove-Item $f -Force -ErrorAction SilentlyContinue }
-        } catch { & $add '試著直接執行 agent' "失敗（$($_.Exception.Message)）" }
+        & $try '重新啟動 agent' {
+            Start-ScheduledTask -TaskName 'PCWatch Agent' -ErrorAction Stop; Start-Sleep -Seconds 25
+            $s = Get-ScheduledTask -TaskName 'PCWatch Agent'; $i = Get-ScheduledTaskInfo -TaskName 'PCWatch Agent'
+            if ([string]$s.State -eq 'Running') { '成功，25 秒後仍在執行' } else { '又停了，結果 0x{0:X}' -f [int64]$i.LastTaskResult }
+        }
     }
+    & $try '啟動失敗的紀錄' { $e = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1026; StartTime = (Get-Date).AddDays(-2) } -MaxEvents 200 -ErrorAction Stop | Where-Object { $_.Message -match 'powershell' } | Select-Object -First 3 | ForEach-Object { "$($_.TimeCreated) $(($_.Message -replace '\s+', ' ').Substring(0, [math]::Min(300, $_.Message.Length / 2)))" }); if ($e.Count) { $e -join "`n" } else { '沒有' } }
     [void]$o.Add('--- agent.log 最後 40 行 ---')
     try { foreach ($l in @(Get-Content (Join-Path $dir 'agent.log') -Tail 40 -Encoding UTF8 -ErrorAction Stop)) { [void]$o.Add($l) } } catch { [void]$o.Add("讀不到（$($_.Exception.Message)）") }
     $txt = $o -join "`n"; if ($cfg -and $cfg.key) { $txt = $txt.Replace([string]$cfg.key, '（金鑰已遮住）') }

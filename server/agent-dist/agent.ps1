@@ -1022,8 +1022,19 @@ if ($Job) {
     exit 0
 }
 
+# 舊的安裝只在開機時啟動一次，那次失敗就整天不見。補上「每 5 分鐘看一次，沒在跑就啟動」；已經在跑時不會重複開
+function Ensure-AgentTask {
+    try {
+        $t = Get-ScheduledTask -TaskName 'PCWatch Agent' -ErrorAction Stop
+        if (@($t.Triggers | Where-Object { $_.Repetition -and $_.Repetition.Interval }).Count) { return }
+        Set-ScheduledTask -TaskName 'PCWatch Agent' -Trigger @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 5))) -ErrorAction Stop | Out-Null
+        Write-Log '已加上每 5 分鐘自動檢查啟動'
+    } catch { Write-Log "加上自動檢查啟動失敗：$($_.Exception.Message)" }
+}
+
 # ---------- 主迴圈 ----------
 Write-Log "啟動，伺服器 $Server"
+Ensure-AgentTask
 Register-LockTask
 Ensure-UvncConfig
 $id = Get-MachineId

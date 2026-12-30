@@ -682,7 +682,7 @@ function New-LockXml([string]$mode, [bool]$audit, $allow, [bool]$noStore, $appx,
     $exe = @($free | ForEach-Object { & $path "全部放行 $_" $_ '*' })
     $exe += & $path 'Windows' $every '%WINDIR%\*' $holes
     $exe += & $path 'Windows Defender' $every '%OSDRIVE%\ProgramData\Microsoft\Windows Defender\*'
-    if ($mode -eq 'strict') { foreach ($p in '%PROGRAMFILES%\Microsoft\EdgeWebView\*', '%PROGRAMFILES%\uvnc bvba\*', '%PROGRAMFILES%\Common Files\microsoft shared\*') { $exe += & $path '必要元件' $every $p } }
+    if ($mode -eq 'strict') { foreach ($p in '%PROGRAMFILES%\Microsoft\EdgeWebView\*', '%PROGRAMFILES%\uvnc bvba\*', '%PROGRAMFILES%\uvnc\*', '%PROGRAMFILES%\Common Files\microsoft shared\*') { $exe += & $path '必要元件' $every $p } }
     else { $exe += & $path '已安裝的軟體' $every '%PROGRAMFILES%\*' }
     foreach ($p in @($allow | Where-Object { $_ })) { $exe += & $path '另外放行' $every $p }
     $msi = @($free | ForEach-Object { & $path "全部放行 $_" $_ '*' }) + (& $path '已安裝軟體的修復' $every '%WINDIR%\Installer\*')

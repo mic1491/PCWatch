@@ -70,7 +70,8 @@ if (Test-Path (Join-Path $PSScriptRoot 'version.txt')) { Copy-Item -Path (Join-P
 
 # ---------- 建立開機自動執行的排程工作 ----------
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dir\agent.ps1`""
-$trigger = New-ScheduledTaskTrigger -AtStartup
+# 開機時啟動；另外每 5 分鐘看一次，沒在跑就啟動（MultipleInstances IgnoreNew，不會重複開）
+$trigger = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 5)))
 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
@@ -219,6 +220,8 @@ if ($reachable) {
     Write-Host '正在確認這台有沒有出現在看板上，最多等 60 秒…' -ForegroundColor Cyan
     for ($i = 0; $i -lt 20 -and -not ($seen -and $seen.seen); $i++) {
         Start-Sleep -Seconds 3
+        # 第一次啟動失敗就再試，不要乾等
+        if ($i % 4 -eq 3 -and [string](Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).State -ne 'Running') { Start-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue }
         try { $seen = Invoke-RestMethod -Uri "$Server/api/agent/seen?name=$([Uri]::EscapeDataString($env:COMPUTERNAME))" -Headers @{ 'X-Agent-Key' = $Key } -UseBasicParsing -TimeoutSec 5 }
         catch { $code = 0; try { $code = [int]$_.Exception.Response.StatusCode } catch {}; if ($code -eq 401) { $seen = [pscustomobject]@{ bad = $true }; break }; if ($code -eq 404) { $seen = [pscustomobject]@{ old = $true }; break } }
     }
