@@ -629,7 +629,7 @@ dl{grid-template-columns:92px 1fr}
     </div>
     <div class="panel sticky">
       <h3>便利貼</h3>
-      <input type="text" id="dbName" placeholder="哪一台電腦（選填）" style="width:100%"><textarea id="dbText" rows="4" placeholder="把錯誤訊息貼在這裡"></textarea>
+      <input type="text" id="dbName" placeholder="哪一台電腦（選填）" style="width:100%"><textarea id="dbText" rows="4" placeholder="貼錯誤訊息，或要帶到別台電腦用的指令"></textarea>
       <button id="dbAdd">貼上</button>
     </div>
     <div class="panel"><h3>結果</h3><div id="dbList"></div></div>
@@ -1340,7 +1340,7 @@ $('#dbCopy').onclick = () => copyText($('#dbCmd').textContent);
 $('#dbCopy2').onclick = () => copyText($('#dbUrl').textContent);
 $('#dbNew').onclick = async () => { await api('/api/debug/new', {}).catch(() => {}); loadDebug(); toast('已換新，舊的不能用了'); };
 $('#dbAdd').onclick = async () => { try { await api('/api/debug/note', { name: $('#dbName').value, text: $('#dbText').value }); $('#dbText').value = ''; toast('已貼上'); loadDebug(); } catch (e) { toast('失敗：' + e.message); } };
-$('#dbList').onclick = async (e) => { const d = e.target.dataset, x = DB.items.find((y) => y.did === (d.dc || d.dx)); if (!x) return; if (d.dc) copyText(`【${x.name}】${new Date(x.at).toLocaleString('sv')}\n${x.text}`); if (d.dx) { await api('/api/debug/del', { did: x.did }).catch(() => {}); loadDebug(); } };
+$('#dbList').onclick = async (e) => { const d = e.target.dataset, x = DB.items.find((y) => y.did === (d.dc || d.dx)); if (!x) return; if (d.dc) copyText(x.kind === 'note' ? x.text : `【${x.name}】${new Date(x.at).toLocaleString('sv')}\n${x.text}`); if (d.dx) { await api('/api/debug/del', { did: x.did }).catch(() => {}); loadDebug(); } };
 // ---------- 備份 ----------
 let warnKey = '';
 function renderWarn(w) {
