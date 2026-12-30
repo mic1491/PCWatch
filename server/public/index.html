@@ -554,14 +554,15 @@ dl{grid-template-columns:92px 1fr}
     <div id="depPick"></div>
     <div class="panel">
       <h3>安裝檔</h3>
-      <p class="muted" style="margin-top:0">接受 .msi / .exe / .ps1 / .bat，上限 300MB。安裝參數可留空（MSI 預設用 <code>/qn /norestart</code> 安靜安裝）。</p>
+      <p class="muted" style="margin-top:0">接受 .msi / .exe / .ps1 / .bat，上限 300MB。.msi 的參數可以留空；.exe 要填靜默參數，選檔案後會試著自動帶入。</p>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">
         <input type="file" id="depFile" accept=".msi,.exe,.ps1,.bat,.cmd">
         <input type="text" id="depName" placeholder="顯示名稱，例：Chrome" style="width:160px">
-        <input type="text" id="depArgs" placeholder="安裝參數（可留空）" style="width:200px">
+        <input type="text" id="depArgs" placeholder="安裝參數（.exe 要填）" style="width:260px">
         <button class="pri" id="depUpload">上傳</button>
         <span class="muted" id="depUpMsg"></span>
       </div>
+      <p class="muted" id="depHint" role="status" style="margin:0 0 10px"></p>
       <div id="depPkgs"></div>
     </div>
     <div class="panel">
@@ -1849,20 +1850,52 @@ $('#mbClear').onclick = async () => { if (!confirm('清空所有隨身碟紀錄�
 async function loadPkgs() {
   const { packages } = await api('/api/packages');
   $('#depPkgs').innerHTML = packages.length ? `<table><tr><th>名稱</th><th>檔案</th><th class="num">大小</th><th>參數</th><th></th></tr>${packages.map((p) => `<tr>
-    <td>${esc(p.name)}</td><td class="muted">${esc(p.fname)}</td><td class="num">${(p.size / 1048576).toFixed(1)} MB</td><td class="muted">${esc(p.iargs || (p.type === 'msi' ? '/qn /norestart' : ''))}</td>
-    <td><button class="pri" data-dep="${p.pkgId}" data-n="${esc(p.name)}">派送</button> <button class="danger" data-delpkg="${p.pkgId}">刪除</button></td></tr>`).join('')}</table>` : '<p class="muted">還沒有上傳任何安裝檔</p>';
+    <td>${esc(p.name)}</td><td class="muted">${esc(p.fname)}</td><td class="num">${(p.size / 1048576).toFixed(1)} MB</td><td class="muted">${p.iargs || p.type !== 'exe' ? esc(p.iargs || (p.type === 'msi' ? '/qn /norestart' : '')) : '<span style="color:#b45309">沒有填，可能會卡住</span>'}</td>
+    <td><button class="pri" data-dep="${p.pkgId}" data-n="${esc(p.name)}" ${p.type === 'exe' && !p.iargs ? 'data-noarg="1"' : ''}>派送</button> <button class="danger" data-delpkg="${p.pkgId}">刪除</button></td></tr>`).join('')}</table>` : '<p class="muted">還沒有上傳任何安裝檔</p>';
 }
+// 看 .exe 開頭 8 MB 裡的特徵，猜是哪一種安裝程式，帶入那一種的靜默參數。只在瀏覽器裡看，不會執行
+const EXE_KINDS = [
+  { k: 'Inno Setup', a: '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', s: ['JR.Inno.Setup', 'Inno Setup Setup Data', 'Inno Setup'] },
+  { k: 'NSIS', a: '/S', s: ['NullsoftInst', 'Nullsoft.NSIS'] },
+  { k: 'WiX', a: '/quiet /norestart', s: ['.wixburn'] },
+  { k: 'Advanced Installer', a: '/exenoui /qn', s: ['Advanced Installer'] },
+  { k: 'Squirrel', a: '', s: ['SquirrelTemp', 'SquirrelSetup'], w: '這種只會裝給目前的使用者，不適合用派送，請找官網有沒有 .msi 或「企業版」' },
+  { k: 'InstallShield', a: '/s /v"/qn /norestart"', s: ['InstallShield'] },
+];
+async function exeKind(f) {
+  const t = new TextDecoder('latin1').decode(await f.slice(0, 8388608).arrayBuffer());
+  return EXE_KINDS.find((x) => x.s.some((w) => t.includes(w) || t.includes([...w].join('\0'))));   // 有些字是 UTF-16
+}
+let depAuto = '', depCheck = Promise.resolve();
+$('#depFile').onchange = () => (depCheck = (async () => {
+  const f = $('#depFile').files[0], A = $('#depArgs'), H = $('#depHint');
+  if (A.value === depAuto) A.value = '';   // 上一個檔案自動帶入的要清掉，自己打的留著
+  depAuto = ''; H.textContent = '';
+  if (!f) return;
+  if (/\.msi$/i.test(f.name)) { H.textContent = '.msi 參數留空就會安靜安裝'; return; }
+  if (!/\.exe$/i.test(f.name)) return;
+  let x; try { x = await exeKind(f); } catch { return; }
+  if ($('#depFile').files[0] !== f) return;
+  if (!x) { H.textContent = '看不出是哪一種安裝程式，請到軟體官網查靜默安裝的參數（silent install）'; return; }
+  if (x.w) { H.textContent = `看起來是 ${x.k}：${x.w}`; return; }
+  if (A.value.trim()) { H.textContent = `看起來是 ${x.k}，常用的參數是 ${x.a}；保留你填的`; return; }
+  A.value = depAuto = x.a;
+  H.textContent = `看起來是 ${x.k}，已帶入常用的靜默參數。請先派送一台確認`;
+})());
+const DEP_NOARG = '這個 .exe 沒有填安裝參數。安裝視窗會在背景等人按，學生看不到，可能會一直卡住（最久 1 小時）。';
 $('#depUpload').onclick = async () => {
   const f = $('#depFile').files[0];
   const name = $('#depName').value.trim() || (f ? f.name.replace(/\.[^.]+$/, '') : '');
   if (!f) { $('#depUpMsg').textContent = '請先選檔案'; return; }
+  await depCheck;
+  if (/\.exe$/i.test(f.name) && !$('#depArgs').value.trim() && !confirm(`${DEP_NOARG}\n\n還是要上傳嗎？`)) return;
   $('#depUpMsg').textContent = '上傳中…';
   try {
     const q = new URLSearchParams({ name, fname: f.name, iargs: $('#depArgs').value });
     const r = await fetch('/api/package?' + q, { method: 'POST', body: f });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || '失敗');
-    $('#depUpMsg').textContent = '已上傳'; $('#depFile').value = ''; $('#depName').value = ''; $('#depArgs').value = '';
+    $('#depUpMsg').textContent = '已上傳'; $('#depFile').value = ''; $('#depName').value = ''; $('#depArgs').value = ''; $('#depHint').textContent = depAuto = '';
     loadPkgs();
   } catch (e) { $('#depUpMsg').textContent = '失敗：' + e.message; }
 };
@@ -1871,7 +1904,7 @@ $('#depPkgs').onclick = async (e) => {
   if (d) {
     const ids = deployIds();
     if (!ids.length) { toast('請先在上面選電腦'); return; }
-    if (!confirm(`確定要把「${d.dataset.n}」派送到 ${deployWho(ids)}，並以系統管理員身分安裝？\n\n結果會記在各電腦的「紀錄」分頁。`)) return;
+    if (!confirm(`確定要把「${d.dataset.n}」派送到 ${deployWho(ids)}，並以系統管理員身分安裝？\n\n結果會記在各電腦的「紀錄」分頁。${d.dataset.noarg ? `\n\n注意：${DEP_NOARG}要改參數，請刪除後重新上傳。` : ''}`)) return;
     try { const r = await api('/api/command', { ids, type: 'deploy', args: { pkgId: d.dataset.dep } }); toast(`已派送給 ${r.sent} 台` + (r.offline ? `（${r.offline} 台離線，5 分鐘內連上才會執行）` : '')); }
     catch (err) { toast('失敗：' + err.message); }
   }
