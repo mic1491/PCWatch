@@ -118,6 +118,33 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .group-h::before{content:"";width:5px;height:18px;border-radius:3px;background:linear-gradient(#6067ee,#4f46e5)}
 .ipl{display:block;font-variant-numeric:tabular-nums}
 .ipl i{display:inline-block;font-style:normal;font-size:10.5px;font-weight:700;color:var(--brand2);background:var(--brandsoft);border-radius:5px;padding:0 5px;margin-right:6px;line-height:16px}
+.clsrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.clspcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;max-height:190px;overflow-y:auto}
+.clspcs button{padding:4px 11px;font-size:13px;border-radius:9px;font-weight:600}
+.clspcs button.off{color:var(--off);background:#fafbfd}
+.clspcs button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.clspcs button.on.off{background:#aeb4d8;border-color:#aeb4d8;color:#fff}
+.clscols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.clscols .panel{min-width:0}
+.clsdrop{border:2px dashed #d5daea;border-radius:12px;padding:16px;text-align:center}
+.clsdrop.over{border-color:var(--brand);background:var(--brandsoft)}
+.clsck{display:flex;align-items:center;gap:7px;margin:12px 0 8px}
+.clsfile{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.clsfile span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clsfile button{padding:0 9px;font-size:12px}
+.clsapp{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.clsapp button{border:0;border-radius:0;padding:6px 11px}
+.clsapp button+button{padding:6px 9px;color:var(--sub);border-left:1px solid var(--line)}
+.clsscan{max-height:240px;overflow-y:auto;margin-top:6px}
+.clsscan button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:6px 8px;border-radius:7px;font-size:13.5px}
+.clsscan button:hover{background:#f2f3f8}
+.clsjob{border-bottom:1px solid var(--line);padding:12px 0}
+.clsjob:last-child{border-bottom:0}
+.clsjob .hd{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.clsjob .hd b{overflow-wrap:anywhere}
+.clspb{display:flex;height:7px;border-radius:99px;overflow:hidden;background:#eef1f8;margin:8px 0}
+.clspb i{display:block}
+.clsbad{font-size:13px;margin:3px 0;overflow-wrap:anywhere}
 .gcount{font-size:12.5px;font-weight:600;color:var(--sub)}
 .vsw{display:flex;background:#e2e5ee;border-radius:12px;padding:3px}
 .vsw button{border:0;background:transparent;color:var(--sub);padding:5px 12px;border-radius:9px;font-size:13.5px;white-space:nowrap}
@@ -280,6 +307,7 @@ dl{grid-template-columns:92px 1fr}
     <button data-view="wall"><span class="ni">🖼️</span>畫面牆</button>
     <button data-view="alerts"><span class="ni">🔔</span>警示<span class="badge" id="abadge" hidden></span></button>
     <div class="grp">管理</div>
+    <button data-view="class"><span class="ni">🏫</span>教室</button>
     <button data-view="bl"><span class="ni">🚫</span>程式黑名單</button>
     <button data-view="auto"><span class="ni">⚙️</span>自動化</button>
     <button data-view="deploy"><span class="ni">📦</span>派送</button>
@@ -342,6 +370,40 @@ dl{grid-template-columns:92px 1fr}
       <div style="display:flex;gap:8px;margin-top:10px"><button id="ruleAdd">＋ 新增規則</button><button class="pri" id="ruleSave">儲存規則</button></div>
     </div>
   </section>
+  <section id="v-class" hidden>
+    <div class="panel">
+      <h3>選電腦</h3>
+      <div id="clsGroups" class="clsrow"></div>
+      <div id="clsPcs" class="clspcs"></div>
+      <div id="clsN" class="muted" style="margin-top:8px"></div>
+    </div>
+    <div class="clscols">
+      <div class="panel">
+        <h3>傳檔案</h3>
+        <div id="clsDrop" class="clsdrop">
+          <div class="clsrow" style="justify-content:center"><button id="clsPick">選檔案</button><button id="clsPickDir">選整個資料夾</button></div>
+          <div class="muted" style="margin-top:6px">也可以把檔案拖進來。網頁有附圖片的話，請選整個資料夾</div>
+        </div>
+        <input type="file" id="clsFile" multiple hidden><input type="file" id="clsDir" webkitdirectory hidden>
+        <div id="clsFiles"></div>
+        <label class="clsck"><input type="checkbox" id="clsOpen"> 送完自動打開</label>
+        <details><summary class="muted">放到別的資料夾</summary><input type="text" id="clsDest" placeholder="留空＝桌面的「老師派送」，例：D:\\教材" style="width:100%;margin-top:6px"></details>
+        <div class="clsrow" style="margin-top:12px"><button class="pri" id="clsSend">傳送</button><span class="muted" id="clsUp"></span></div>
+      </div>
+      <div class="panel">
+        <h3>打開軟體或網址</h3>
+        <div id="clsApps" class="clsrow"></div>
+        <input type="text" id="clsTarget" placeholder="網址，或軟體名稱、路徑，例：winword" style="width:100%;margin-top:10px">
+        <details><summary class="muted">加上啟動參數</summary><input type="text" id="clsArgs" placeholder="一般不用填" style="width:100%;margin-top:6px"></details>
+        <div class="clsrow" style="margin-top:12px"><button class="pri" id="clsRun">打開</button><button id="clsSave">存成常用</button><button id="clsScan">從學生電腦挑</button></div>
+        <div id="clsScanBox" hidden><input type="search" id="clsScanQ" placeholder="搜尋軟體" style="width:100%;margin-top:10px"><div id="clsScanList" class="clsscan"></div></div>
+        <h3 style="margin-top:22px">關閉軟體</h3>
+        <div class="clsrow"><input type="text" id="clsKill" placeholder="程式名稱，例：chrome" style="flex:1;min-width:140px"><button class="danger" id="clsClose">整批關閉</button></div>
+        <p class="muted" style="margin-bottom:0">會直接關掉，沒存檔的內容會不見。</p>
+      </div>
+    </div>
+    <div class="panel"><h3>結果</h3><div id="clsJobs"></div></div>
+  </section>
   <section id="v-deploy" hidden>
     <div class="panel" style="border-color:#f0c4c4;background:#fdf7f7">
       <h3 style="margin-top:0">派送軟體或指令</h3>
@@ -403,6 +465,7 @@ dl{grid-template-columns:92px 1fr}
 
 <div class="batch" id="batch">
   <span id="batchN"></span>
+  <button data-b="class">傳檔案／開軟體</button>
   <button data-b="group">設定群組</button>
   <button data-b="message">傳訊息</button>
   <button data-b="lock">鎖定</button>
@@ -494,12 +557,13 @@ let view = 'pcs';
 $$('nav button').forEach((b) => (b.onclick = () => {
   view = b.dataset.view;
   $$('nav button').forEach((x) => x.classList.toggle('on', x === b));
-  for (const v of ['pcs', 'wall', 'alerts', 'bl', 'auto', 'deploy', 'stats', 'setup']) $('#v-' + v).hidden = v !== view;
+  for (const v of ['pcs', 'wall', 'alerts', 'class', 'bl', 'auto', 'deploy', 'stats', 'setup']) $('#v-' + v).hidden = v !== view;
   if (view === 'alerts') loadAlerts();
   if (view === 'bl') loadBl();
   if (view === 'setup') loadSetup();
   if (view === 'wall') renderWall();
   if (view === 'deploy') loadDeploy();
+  if (view === 'class') loadClass();
   if (view === 'auto') loadAuto();
   if (view === 'stats') loadStats();
 }));
@@ -518,6 +582,7 @@ async function refresh() {
     renderGrid();
     if (view === 'alerts') loadAlerts();
     if (view === 'wall') renderWall();
+    if (view === 'class') renderClsPcs();
   } catch (e) {}
 }
 function renderGroups() {
@@ -652,6 +717,7 @@ async function command(ids, type, nameForConfirm) {
 $('#batch').onclick = (e) => {
   const b = e.target.closest('[data-b]'); if (!b) return;
   if (b.dataset.b === 'group') return setGroupFor([...selected]);
+  if (b.dataset.b === 'class') { clsSel = new Set(selected); selected.clear(); renderGrid(); return $('nav [data-view=class]').click(); }
   if (b.dataset.b === 'clear') { selected.clear(); renderGrid(); return; }
   command([...selected], b.dataset.b);
 };
@@ -1048,6 +1114,144 @@ function loadDeploy() {
   $('#depTarget').innerHTML = opts.map((o) => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('');
   if (opts.some((o) => o.v === cur)) $('#depTarget').value = cur;
   loadPkgs();
+}
+// ---------- 教室 ----------
+let clsSel = new Set(), clsQ = [], clsJobs = [], clsApps = [], clsMax = 300 * 1048576, clsTimer = null, clsBusy = false, clsScanItems = [], clsOpenJobs = new Set();
+const fmtSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
+const pcName = (m) => m.label || m.name;
+function renderClsPcs() {
+  for (const id of [...clsSel]) if (!machines.some((m) => m.id === id)) clsSel.delete(id);
+  const gs = [...new Set(machines.map((m) => m.group).filter(Boolean))].sort();
+  const setOf = (g) => machines.filter((m) => (g === null ? m.online : m.group === g));
+  const isOn = (ms) => ms.length > 0 && ms.length === clsSel.size && ms.every((m) => clsSel.has(m.id));
+  const h1 = [[null, '全部在線'], ...gs.map((g) => [g, g])].map(([g, t]) => { const ms = setOf(g); return `<button class="chip ${isOn(ms) ? 'on' : ''}" data-cg="${g === null ? '' : esc(g)}" ${g === null ? 'data-all="1"' : ''}>${esc(t)}（${ms.filter((m) => m.online).length}${g === null ? '' : '／' + ms.length}）</button>`; }).join('') + (clsSel.size ? '<button class="mini" id="clsNone">全部不選</button>' : '');
+  if ($('#clsGroups').innerHTML !== h1) $('#clsGroups').innerHTML = h1;
+  const h2 = [...machines].sort((a, b) => (a.group || '\uffff').localeCompare(b.group || '\uffff') || pcName(a).localeCompare(pcName(b), undefined, { numeric: true })).map((m) => `<button class="${clsSel.has(m.id) ? 'on' : ''} ${m.online ? '' : 'off'}" aria-pressed="${clsSel.has(m.id)}" data-cp="${m.id}" title="${esc(m.name)}${m.online ? '' : '（離線）'}">${esc(pcName(m))}</button>`).join('');
+  if ($('#clsPcs').dataset.h !== h2) { $('#clsPcs').dataset.h = h2; $('#clsPcs').innerHTML = h2 || '<span class="muted">還沒有電腦</span>'; }
+  const off = machines.filter((m) => clsSel.has(m.id) && !m.online).length;
+  $('#clsN').textContent = clsSel.size ? `已選 ${clsSel.size} 台${off ? `，其中 ${off} 台離線（不會送，之後可以重送）` : ''}` : '點上面的教室，或一台一台點選';
+}
+$('#clsGroups').onclick = (e) => {
+  if (e.target.id === 'clsNone') clsSel.clear();
+  else { const b = e.target.closest('[data-cg]'); if (!b) return; clsSel = new Set(machines.filter((m) => (b.dataset.all ? m.online : m.group === b.dataset.cg)).map((m) => m.id)); }
+  renderClsPcs();
+};
+$('#clsPcs').onclick = (e) => { const b = e.target.closest('[data-cp]'); if (!b) return; const id = b.dataset.cp; clsSel.has(id) ? clsSel.delete(id) : clsSel.add(id); renderClsPcs(); };
+function clsAdd(list) {
+  let big = 0;
+  for (const f of list) {
+    const rel = f.webkitRelativePath || f.name;
+    if (/(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(rel)) continue;
+    if (f.size > clsMax) { big++; continue; }
+    clsQ = clsQ.filter((x) => x.rel.toLowerCase() !== rel.toLowerCase()); clsQ.push({ rel, file: f });
+  }
+  if (big) toast(`${big} 個檔案超過 ${Math.round(clsMax / 1048576)}MB，沒有加入`);
+  renderClsFiles();
+}
+function renderClsFiles() {
+  const tops = new Map();
+  for (const x of clsQ) { const p = x.rel.split('/'), t = p[0], o = tops.get(t) || { dir: p.length > 1, n: 0, size: 0 }; o.n++; o.size += x.file.size; tops.set(t, o); }
+  $('#clsFiles').innerHTML = [...tops].map(([t, o]) => `<div class="clsfile"><span title="${esc(t)}">${o.dir ? '📁' : '📄'} ${esc(t)}</span><span class="muted">${o.dir ? o.n + ' 個檔案，' : ''}${fmtSize(o.size)}</span><button data-crm="${esc(t)}" aria-label="移除">✕</button></div>`).join('');
+}
+$('#clsFiles').onclick = (e) => { const b = e.target.closest('[data-crm]'); if (b && !clsBusy) { clsQ = clsQ.filter((x) => x.rel.split('/')[0] !== b.dataset.crm); renderClsFiles(); } };
+$('#clsPick').onclick = () => $('#clsFile').click();
+$('#clsPickDir').onclick = () => $('#clsDir').click();
+for (const id of ['#clsFile', '#clsDir']) $(id).onchange = (e) => { if (!clsBusy) clsAdd([...e.target.files]); e.target.value = ''; };
+for (const ev of ['dragover', 'dragleave', 'drop']) $('#clsDrop').addEventListener(ev, (e) => {
+  e.preventDefault(); $('#clsDrop').classList.toggle('over', ev === 'dragover');
+  if (ev !== 'drop' || clsBusy) return;
+  const items = [...(e.dataTransfer.items || [])];
+  const isDir = (it) => { const en = it.webkitGetAsEntry && it.webkitGetAsEntry(); return !!en && en.isDirectory; };
+  if (items.some(isDir)) toast('資料夾請用「選整個資料夾」加入');
+  clsAdd(items.filter((it) => it.kind === 'file' && !isDir(it)).map((it) => it.getAsFile()).filter(Boolean));
+});
+function clsUpload(x, onProg) {
+  return new Promise((ok, no) => {
+    const q = new XMLHttpRequest();
+    q.open('POST', '/api/class/upload?rel=' + encodeURIComponent(x.rel));
+    q.upload.onprogress = (e) => onProg(e.loaded);
+    q.onerror = () => no(new Error('連線中斷'));
+    q.onload = () => { let j = {}; try { j = JSON.parse(q.responseText); } catch {} q.status === 200 ? ok(j.fid) : no(new Error(j.error || '上傳失敗')); };
+    q.send(x.file);
+  });
+}
+const clsNeedSel = () => { if (clsSel.size) return false; toast('請先選電腦'); return true; };
+async function clsPost(body) { await api('/api/class/send', { ids: [...clsSel], ...body }); toast('已送出，結果在下面'); await loadClass(); }
+$('#clsSend').onclick = async () => {
+  if (clsBusy || clsNeedSel()) return;
+  if (!clsQ.length) return toast('請先選檔案');
+  clsBusy = true; $('#clsSend').disabled = true;
+  const all = clsQ.reduce((a, x) => a + x.file.size, 0) || 1; let done = 0; const fids = [];
+  try {
+    for (const x of clsQ) { fids.push(await clsUpload(x, (n) => { $('#clsUp').textContent = `上傳到伺服器 ${Math.min(99, Math.round((done + n) / all * 100))}%`; })); done += x.file.size; }
+    await clsPost({ kind: 'files', files: fids, dest: $('#clsDest').value.trim(), open: $('#clsOpen').checked });
+    clsQ = []; renderClsFiles(); $('#clsUp').textContent = '';
+  } catch (e) { $('#clsUp').textContent = '失敗：' + e.message; }
+  clsBusy = false; $('#clsSend').disabled = false;
+};
+async function clsOpenApp(a) { if (clsNeedSel()) return; try { await clsPost({ kind: 'open', ...a }); } catch (e) { toast('失敗：' + e.message); } }
+$('#clsRun').onclick = () => { const t = $('#clsTarget').value.trim(); if (!t) return toast('請先填網址或軟體'); clsOpenApp({ target: t, args: $('#clsArgs').value.trim() }); };
+$('#clsClose').onclick = async () => {
+  const t = $('#clsKill').value.trim(); if (!t) return toast('請先填程式名稱'); if (clsNeedSel()) return;
+  if (!confirm(`要在 ${clsSel.size} 台電腦關閉「${t}」嗎？沒存檔的內容會不見。`)) return;
+  try { await clsPost({ kind: 'close', target: t }); } catch (e) { toast('失敗：' + e.message); }
+};
+const clsSaveApps = async (apps) => { clsApps = (await api('/api/class/apps', { apps })).apps; renderClsApps(); };
+$('#clsSave').onclick = async () => {
+  const t = $('#clsTarget').value.trim(); if (!t) return toast('請先填網址或軟體');
+  const n = prompt('常用清單上要顯示的名稱：', t.replace(/^https?:\/\//, '').replace(/^.*\\/, '').replace(/\.(exe|lnk)$/i, '')); if (!n || !n.trim()) return;
+  try { await clsSaveApps([...clsApps, { name: n, target: t, args: $('#clsArgs').value.trim() }]); } catch (e) { toast('失敗：' + e.message); }
+};
+function renderClsApps() { $('#clsApps').innerHTML = clsApps.length ? clsApps.map((a, i) => `<span class="clsapp"><button data-ca="${i}" title="${esc(a.target)}">${esc(a.name)}</button><button data-cx="${i}" aria-label="從常用清單移除">✕</button></span>`).join('') : '<span class="muted">常用的軟體存起來後會出現在這裡，按一下就能打開</span>'; }
+$('#clsApps').onclick = async (e) => {
+  const a = e.target.closest('[data-ca]'), x = e.target.closest('[data-cx]');
+  if (a) return clsOpenApp(clsApps[+a.dataset.ca]);
+  if (x && confirm(`從常用清單移除「${clsApps[+x.dataset.cx].name}」？`)) try { await clsSaveApps(clsApps.filter((_, i) => i !== +x.dataset.cx)); } catch (err) { toast('失敗：' + err.message); }
+};
+$('#clsScan').onclick = async () => {
+  const m = machines.find((x) => clsSel.has(x.id) && x.online) || machines.find((x) => x.online);
+  if (!m) return toast('沒有在線的電腦');
+  $('#clsScanBox').hidden = false; $('#clsScanQ').hidden = true; $('#clsScanList').textContent = `正在讀取 ${pcName(m)} 的開始功能表…`;
+  try {
+    await api('/api/class/scan', { id: m.id });
+    for (let i = 0; i < 15; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const j = await api('/api/class/scan?id=' + encodeURIComponent(m.id));
+      if (j.apps) { clsScanItems = j.apps.items; $('#clsScanQ').hidden = false; $('#clsScanQ').value = ''; return renderClsScan(); }
+    }
+    throw new Error('電腦沒有回應，可能 agent 還沒更新');
+  } catch (e) { $('#clsScanList').textContent = '讀取失敗：' + e.message; }
+};
+function renderClsScan() { const q = $('#clsScanQ').value.trim().toLowerCase(); $('#clsScanList').innerHTML = clsScanItems.map((a, i) => (a.name.toLowerCase().includes(q) ? `<button data-cs="${i}" title="${esc(a.target)}">${esc(a.name)}</button>` : '')).join('') || '<span class="muted">找不到</span>'; }
+$('#clsScanQ').oninput = renderClsScan;
+$('#clsScanList').onclick = (e) => { const b = e.target.closest('[data-cs]'); if (!b) return; $('#clsTarget').value = clsScanItems[+b.dataset.cs].target; $('#clsScanBox').hidden = true; };
+function renderClsJobs() {
+  const KN = { files: '📄 傳檔案', open: '🚀 打開', close: '✖ 關閉' };
+  $('#clsJobs').innerHTML = clsJobs.map((j) => {
+    const T = j.targets, n = (f) => T.filter(f).length, ok = n((t) => t.st === 'ok'), bad = T.filter((t) => t.st === 'fail' || t.st === 'offline'), run = T.length - ok - bad.length;
+    const why = new Map(); for (const t of bad) { if (!why.has(t.msg)) why.set(t.msg, []); why.get(t.msg).push(t.name); }
+    return `<div class="clsjob"><div class="hd"><span class="muted">${new Date(j.at).toDateString() === new Date().toDateString() ? '' : new Date(j.at).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' }) + ' '}${new Date(j.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}</span><span>${KN[j.kind] || ''}</span><b>${esc(j.title)}</b>${j.size ? `<span class="muted">${fmtSize(j.size)}</span>` : ''}<span style="flex:1"></span>
+      ${bad.length ? `<button class="mini" data-cr="${j.jid}">重送沒成功的 ${bad.length} 台</button>` : ''}${run ? '' : `<button class="mini" data-cd="${j.jid}">刪除</button>`}</div>
+      <div class="clspb"><i style="width:${ok / T.length * 100}%;background:var(--ok)"></i><i style="width:${bad.length / T.length * 100}%;background:var(--bad)"></i></div>
+      <div><b style="color:#15803d">成功 ${ok}</b>${bad.length ? `　<b style="color:#dc2626">沒成功 ${bad.length}</b>` : ''}${run ? `　<span class="muted">進行中 ${run}</span>` : ''}</div>
+      ${[...why].map(([m, ns]) => `<div class="clsbad"><b>${esc(m)}</b>：${ns.map(esc).join('、')}</div>`).join('')}
+      <details data-jd="${j.jid}" ${clsOpenJobs.has(j.jid) ? 'open' : ''}><summary class="muted">每一台的結果</summary>${T.map((t) => `<div class="clsbad">${esc(t.name)}：<span class="${t.st === 'ok' ? '' : 'muted'}">${esc(t.msg)}</span></div>`).join('')}</details></div>`;
+  }).join('') || '<p class="muted" style="margin:0">還沒有送出任何東西</p>';
+}
+$('#clsJobs').addEventListener('toggle', (e) => { const id = e.target.dataset.jd; if (id) e.target.open ? clsOpenJobs.add(id) : clsOpenJobs.delete(id); }, true);
+$('#clsJobs').onclick = async (e) => {
+  const r = e.target.closest('[data-cr]'), d = e.target.closest('[data-cd]');
+  try {
+    if (r) { r.disabled = true; await api('/api/class/retry', { jid: r.dataset.cr }); await loadClass(); }
+    if (d) { await api('/api/class/delete', { jid: d.dataset.cd }); await loadClass(); }
+  } catch (err) { toast('失敗：' + err.message); loadClass(); }
+};
+async function loadClass() {
+  clearTimeout(clsTimer); renderClsPcs();
+  try {
+    const j = await api('/api/class'); clsJobs = j.jobs; clsApps = j.apps; clsMax = j.maxFile; renderClsApps(); renderClsJobs();
+  } catch {}
+  if (view === 'class') clsTimer = setTimeout(loadClass, clsJobs.some((j) => j.targets.some((t) => t.st === 'queued' || t.st === 'sent')) ? 1500 : 8000);
 }
 async function loadPkgs() {
   const { packages } = await api('/api/packages');

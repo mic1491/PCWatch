@@ -5,6 +5,7 @@ Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 Unregister-ScheduledTask -TaskName 'PCWatch Agent' -Confirm:$false
 Unregister-ScheduledTask -TaskName 'PCWatch Lock' -Confirm:$false
+Unregister-ScheduledTask -TaskName 'PCWatch Open' -Confirm:$false
 Unregister-ScheduledTask -TaskName 'PCWatch Tray' -Confirm:$false
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*PCWatchTray\tray.ps1*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }

@@ -1,6 +1,8 @@
 ﻿# PCWatch 電腦端程式
 # 由排程工作以 SYSTEM 身分在開機時執行，持續回報資料並接收遠端指令。
+param([string]$Job = '')   # 有給 -Job 時只做一件派送工作就結束
 $ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'
 $Base = Split-Path -Parent $MyInvocation.MyCommand.Path
 # 版本號讀自本機 version.txt（第一行）；更新時會連同這個檔一起下載，所以不用改程式
 $AgentVer = '0'
@@ -342,6 +344,12 @@ function Collect-Deploys {
         $over = ((Get-Date) - $j.started).TotalSeconds -gt $j.timeout
         if ($j.proc.HasExited -or $over) {
             if ($over -and -not $j.proc.HasExited) { try { $j.proc.Kill() } catch {}; $done += @{ cid = $cid; ok = $false; msg = "派送逾時（超過 $([int]($j.timeout/60)) 分鐘）：$($j.name)" } }
+            elseif ($j.res) {
+                # 教室傳檔案：結果寫在 .res
+                $rr = $null
+                try { $rr = Get-Content -LiteralPath $j.res -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json } catch {}
+                if ($rr) { $done += @{ cid = $cid; ok = [bool]$rr.ok; msg = [string]$rr.msg } } else { $done += @{ cid = $cid; ok = $false; msg = '下載程式中途結束，請重送' } }
+            }
             else {
                 # 先等它真正結束，否則 -PassThru 不 -Wait 時 ExitCode 可能讀到空值（會誤判失敗）
                 try { $j.proc.WaitForExit(5000) | Out-Null } catch {}
@@ -360,7 +368,7 @@ function Collect-Deploys {
                 }
                 $done += @{ cid = $cid; ok = $ok; msg = $msg }
             }
-            Remove-Item "$DeployDir\$cid.*" -Force -EA SilentlyContinue
+            Remove-Item "$DeployDir\$cid.*" -Recurse -Force -EA SilentlyContinue
             $script:jobs.Remove($cid)
         }
     }
@@ -372,6 +380,7 @@ $script:updatedTo = ''
 $script:lastUpdateTry = [datetime]::MinValue
 function Update-Self($ver) {
     if (-not $ver -or $ver -eq $AgentVer -or $ver -eq $script:updatedTo) { return }
+    if ($script:jobs.Count) { return }   # 派送或下載還在跑，等做完再更新，免得結果不見
     if (((Get-Date) - $script:lastUpdateTry).TotalMinutes -lt 5) { return }  # 下載失敗時別每次回報都重試
     $script:lastUpdateTry = Get-Date
     try {
@@ -709,6 +718,196 @@ function Ensure-UvncConfig {
     finally { Start-Service -Name 'uvnc_service' -ErrorAction SilentlyContinue }
 }
 
+# ---------- 教室：傳檔案、打開／關閉軟體 ----------
+# 找出要打開的東西：網址、完整路徑、或只給名稱（例如 winword）
+function Resolve-OpenTarget([string]$t, [string]$a) {
+    $t = $t.Trim().Trim('"')
+    if ($t -match '^https?://') {
+        return @{ exe = "$env:SystemRoot\System32\rundll32.exe"; arg = "url.dll,FileProtocolHandler $(([Uri]$t).AbsoluteUri)"; dir = '' }
+    }
+    $t = [Environment]::ExpandEnvironmentVariables($t)
+    $full = ''
+    if ([IO.Path]::IsPathRooted($t)) {
+        if (-not (Test-Path -LiteralPath $t)) { throw "這台找不到 $t" }
+        $full = $t
+    } else {
+        if ($t -match '[\\/]') { throw '請填完整路徑，或只填程式名稱' }
+        $n = $t -replace '\.exe$', ''
+        foreach ($k in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths')) {
+            $v = ''
+            try { $v = [string](Get-Item -LiteralPath "$k\$n.exe" -ErrorAction Stop).GetValue('') } catch {}
+            $v = [Environment]::ExpandEnvironmentVariables($v.Trim('"'))
+            if ($v -and (Test-Path -LiteralPath $v)) { $full = $v; break }
+        }
+        if (-not $full) {
+            foreach ($d in @("$env:SystemRoot\System32", $env:SystemRoot)) {
+                if (Test-Path -LiteralPath "$d\$n.exe") { $full = "$d\$n.exe"; break }
+            }
+        }
+        if (-not $full) {
+            $lnk = @(Get-StartMenuLinks | Where-Object { $_.n -eq $n }) | Select-Object -First 1
+            if ($lnk) { $full = $lnk.p }
+        }
+        if (-not $full) { throw "這台沒有安裝 $t" }
+    }
+    if ($full -match '\.exe$') { return @{ exe = $full; arg = $a; dir = (Split-Path -Parent $full) } }
+    # 文件、網頁、捷徑、資料夾：交給檔案總管用預設程式打開
+    return @{ exe = "$env:SystemRoot\explorer.exe"; arg = "`"$full`""; dir = '' }
+}
+
+function Get-StartMenuLinks {
+    foreach ($d in @([Environment]::GetFolderPath('CommonPrograms'), [Environment]::GetFolderPath('CommonDesktopDirectory'))) {
+        if (-not $d) { continue }
+        Get-ChildItem -LiteralPath $d -Recurse -Filter '*.lnk' -ErrorAction SilentlyContinue |
+            Where-Object { $_.BaseName -notmatch '(?i)uninstall|解除安裝|移除' } | ForEach-Object { @{ n = $_.BaseName; p = $_.FullName } }
+    }
+}
+
+# 在學生的畫面上執行：SYSTEM 沒有畫面，所以用「登入中的使用者」身分的排程工作（和鎖定同一種作法）
+function Start-OnScreen($x) {
+    if (-not (Get-Process -Name 'explorer' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -gt 0 })) { throw '目前沒有人登入，無法打開' }
+    $users = (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-545').Translate([Security.Principal.NTAccount]).Value
+    $o = @{ Execute = $x.exe }
+    if ($x.arg) { $o.Argument = $x.arg }
+    if ($x.dir) { $o.WorkingDirectory = $x.dir }
+    $a = New-ScheduledTaskAction @o
+    $p = New-ScheduledTaskPrincipal -GroupId $users -RunLevel Limited
+    $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Parallel -Priority 4 -ExecutionTimeLimit ([TimeSpan]::Zero)
+    Register-ScheduledTask -TaskName 'PCWatch Open' -Action $a -Principal $p -Settings $s -Force -ErrorAction Stop | Out-Null
+    $t0 = (Get-Date).AddSeconds(-2)
+    Start-ScheduledTask -TaskName 'PCWatch Open' -ErrorAction Stop
+    # 等它真的跑起來；找不到檔案、權限不足會是 0x8 開頭的代碼
+    for ($i = 0; $i -lt 10; $i++) {
+        Start-Sleep -Milliseconds 300
+        $code = 267011
+        try {
+            $ti = Get-ScheduledTaskInfo -TaskName 'PCWatch Open' -ErrorAction Stop
+            if ($ti.LastRunTime -ge $t0) { $code = [int64]$ti.LastTaskResult }   # 不要讀到上一次的結果
+        } catch {}
+        if ($code -lt 0) { $code += 4294967296 }
+        if ($code -ge 2147483648) { throw ('Windows 無法啟動（代碼 0x{0:X8}）' -f $code) }
+        if ($code -ne 267011) { return }
+    }
+    throw 'Windows 沒有啟動這個工作'
+}
+
+function Close-App([string]$name) {
+    $name = $name.Trim() -replace '\.exe$', ''
+    if ($name -match '[*?]' -or @('explorer', 'powershell', 'winlogon', 'csrss', 'dwm', 'sihost', 'svchost', 'winvnc', 'lsass', 'services') -contains $name) { throw "$name 不能關閉" }
+    $ps = @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -gt 0 })
+    if (-not $ps.Count) { return "$name 沒有在執行" }
+    $ps | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 300
+    if (@($ps | Where-Object { -not $_.HasExited }).Count) { throw "$name 關不掉" }
+    return "已關閉 $name"
+}
+
+# 下載在另一個程序裡跑，大檔案才不會讓監控停住
+function Start-ClassFiles($c) {
+    New-Item -ItemType Directory -Force -Path $DeployDir | Out-Null
+    $jobF = Join-Path $DeployDir "$($c.cid).job"
+    @{ cid = $c.cid; files = @($c.args.files | ForEach-Object { @{ fid = [string]$_.fid; rel = [string]$_.rel; size = [int64]$_.size; sha = [string]$_.sha } }); dest = [string]$c.args.dest; open = [bool]$c.args.open } | ConvertTo-Json -Depth 5 | Set-Content -Path $jobF -Encoding UTF8
+    $proc = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Base\agent.ps1`"", '-Job', "`"$jobF`"" -WindowStyle Hidden -PassThru
+    $script:jobs[$c.cid] = @{ proc = $proc; out = ''; err = ''; res = (Join-Path $DeployDir "$($c.cid).res"); cid = $c.cid; name = [string]$c.args.label; started = Get-Date; timeout = 3500 }
+}
+
+function Get-ClassFile([string]$fid, [string]$dest, [string]$sha) {
+    $until = (Get-Date).AddMinutes(50)
+    while ($true) {
+        $wc = New-Object Net.WebClient
+        $wc.Headers.Add('X-Agent-Key', $Key)
+        try { $wc.DownloadFile("$Server/api/agent/classfile?fid=$fid", $dest); break }
+        catch {
+            # 503 = 太多台同時下載，隔幾秒再試；斷線最多也等到期限
+            $e = $_.Exception; while ($e -and -not ($e -is [Net.WebException])) { $e = $e.InnerException }
+            $code = 0; if ($e -and $e.Response) { $code = [int]$e.Response.StatusCode }
+            if ($code -and $code -ne 503) { throw "伺服器上找不到檔案（$code）" }
+            $script:dlFail = if ($code) { 0 } else { $script:dlFail + 1 }
+            if ($script:dlFail -ge 5 -or (Get-Date) -gt $until) { throw '下載失敗，連線中斷' }
+            Start-Sleep -Milliseconds (Get-Random -Minimum 1500 -Maximum 4000)
+        } finally { $wc.Dispose() }
+    }
+    if ((Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLower() -ne $sha.ToLower()) { throw '檔案驗證失敗，已丟棄' }
+}
+
+function Invoke-ClassFiles($j) {
+    $script:dlFail = 0
+    $work = Join-Path $DeployDir "$($j.cid).d"
+    try {
+        $public = -not $j.dest
+        $root = if ($public) { Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) '老師派送' } else { $j.dest }
+        if (Test-Path -LiteralPath $root) {
+            if ((Get-Item -LiteralPath $root -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$root 是捷徑資料夾，為了安全不放進去" }
+        } else {
+            New-Item -ItemType Directory -Force -Path $root -ErrorAction Stop | Out-Null
+            if ($public) { & icacls.exe $root /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null }   # 讓學生能修改、存檔
+        }
+        $root = (Get-Item -LiteralPath $root -Force).FullName
+        $files = @($j.files)
+        $need = 0; foreach ($f in $files) { $need += [int64]$f.size }
+        try { $free = (New-Object IO.DriveInfo([IO.Path]::GetPathRoot($root))).AvailableFreeSpace } catch { $free = [int64]::MaxValue }
+        if ($free -lt $need * 2 + 200MB) { throw '硬碟空間不足' }
+
+        # 同一個資料夾的檔案要一起改名，網頁裡的圖片連結才不會斷
+        $groups = [ordered]@{}
+        foreach ($f in $files) {
+            $parts = @(([string]$f.rel) -split '[\\/]')
+            if ($parts -contains '..' -or $parts -contains '' -or $f.rel -match '[:*?"<>|]') { throw "檔名不能用：$($f.rel)" }
+            if (-not $groups.Contains($parts[0])) { $groups[$parts[0]] = New-Object Collections.ArrayList }
+            [void]$groups[$parts[0]].Add(@{ f = $f; sub = ($parts[1..($parts.Count)] -join [IO.Path]::DirectorySeparatorChar) })
+        }
+        New-Item -ItemType Directory -Force -Path $work | Out-Null
+        $placed = @(); $same = 0; $n = 0
+        foreach ($top in @($groups.Keys)) {
+            $items = $groups[$top]
+            $target = Join-Path $root $top
+            # 已經有一模一樣的就沿用，重送才不會越送越多份
+            $all = Test-Path -LiteralPath $target
+            foreach ($i in $items) {
+                if (-not $all) { break }
+                $fp = if ($i.sub) { Join-Path $target $i.sub } else { $target }
+                $all = (Test-Path -LiteralPath $fp -PathType Leaf) -and (Get-FileHash -LiteralPath $fp -Algorithm SHA256).Hash.ToLower() -eq ([string]$i.f.sha).ToLower()
+            }
+            if ($all) { $same++; $placed += $target; continue }
+            foreach ($i in $items) { $i.tmp = Join-Path $work ([string]$n); $n++; Get-ClassFile $i.f.fid $i.tmp $i.f.sha }
+            # 同名但內容不同：不覆蓋，自動加編號
+            $k = 2
+            while (Test-Path -LiteralPath $target) {
+                $isDir = [bool]$items[0].sub
+                $base = if ($isDir) { $top } else { [IO.Path]::GetFileNameWithoutExtension($top) }
+                $ext = if ($isDir) { '' } else { [IO.Path]::GetExtension($top) }
+                $target = Join-Path $root "$base ($k)$ext"; $k++
+            }
+            foreach ($i in $items) {
+                $fp = if ($i.sub) { Join-Path $target $i.sub } else { $target }
+                $dir = Split-Path -Parent $fp
+                if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir -ErrorAction Stop | Out-Null }
+                Copy-Item -LiteralPath $i.tmp -Destination $fp -ErrorAction Stop
+                Remove-Item -LiteralPath $i.tmp -Force -ErrorAction SilentlyContinue
+            }
+            if (-not $public) { & icacls.exe $target /grant '*S-1-5-32-545:(OI)(CI)M' /T /C /Q | Out-Null }
+            $placed += $target
+        }
+        $msg = if ($same -eq $placed.Count) { '這台已經有相同的檔案' } else { '已放到 ' + $(if ($public) { '桌面的「老師派送」' } else { $root }) }
+        if ($j.open) {
+            $o = $root
+            if ($placed.Count -eq 1) {
+                $o = $placed[0]
+                if (Test-Path -LiteralPath $o -PathType Container) {
+                    $h = @(Get-ChildItem -LiteralPath $o -File | Where-Object { $_.Extension -match '^\.html?$' })
+                    $ix = $h | Where-Object { $_.BaseName -eq 'index' } | Select-Object -First 1
+                    if ($ix) { $o = $ix.FullName } elseif ($h.Count -eq 1) { $o = $h[0].FullName }
+                }
+            }
+            # 有加參數的 .exe 不會走到這裡；直接打開檔案
+            try { Start-OnScreen (Resolve-OpenTarget $o ''); $msg += '，並已打開' }
+            catch { return @{ ok = $false; msg = "$msg，但沒有打開：$($_.Exception.Message)" } }
+        }
+        return @{ ok = $true; msg = $msg }
+    } catch { return @{ ok = $false; msg = $_.Exception.Message } }
+    finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # ---------- 執行遠端指令 ----------
 function Invoke-Command2($c) {
     $ok = $true; $out = '完成'
@@ -757,10 +956,26 @@ function Invoke-Command2($c) {
                 Start-VncRelay ([string]$c.args.token) ([int]$c.args.port)
                 $out = '已連回伺服器，畫面中繼中'
             }
+            'classopen' {
+                Start-OnScreen (Resolve-OpenTarget ([string]$c.args.target) ([string]$c.args.args))
+                $out = '已在畫面上打開'
+            }
+            'classclose' { $out = Close-App ([string]$c.args.target) }
+            'startmenu' {
+                $apps = @(Get-StartMenuLinks | Sort-Object { $_.n } | Select-Object -First 600)
+                return @{ cid = $c.cid; ok = $true; msg = "讀到 $($apps.Count) 個項目"; apps = $apps }
+            }
             default { $ok = $false; $out = "不認識的指令 $($c.type)" }
         }
     } catch { $ok = $false; $out = $_.Exception.Message }
     return @{ cid = $c.cid; ok = $ok; msg = $out }
+}
+
+# ---------- 單次工作（由主程式另外開的程序） ----------
+if ($Job) {
+    $jj = Get-Content -LiteralPath $Job -Raw -Encoding UTF8 | ConvertFrom-Json
+    Invoke-ClassFiles $jj | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $DeployDir "$($jj.cid).res") -Encoding UTF8
+    exit 0
 }
 
 # ---------- 主迴圈 ----------
@@ -863,6 +1078,9 @@ while ($true) {
         foreach ($c in @($resp.cmds)) {
             if (-not ($c -and $c.cid)) { continue }
             if ($c.type -eq 'deploy') { $r = Start-Deploy $c; if ($r) { [void]$results.Add($r) } }
+            elseif ($c.type -eq 'classfile') {
+                try { Start-ClassFiles $c } catch { [void]$results.Add(@{ cid = $c.cid; ok = $false; msg = "無法開始下載：$($_.Exception.Message)" }) }
+            }
             else { [void]$results.Add((Invoke-Command2 $c)) }
         }
         if ($results.Count) { continue }  # 指令結果馬上回報
