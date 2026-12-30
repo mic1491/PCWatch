@@ -420,31 +420,68 @@ function Collect-Deploys {
     return $done
 }
 
-# ---------- 自動更新：伺服器有新版就下載新 agent.ps1 / tray.ps1，換掉後重啟 ----------
+# ---------- 自動更新：核對雜湊值、檢查語法，都通過才換上。舊版留在 upd\old，連不上時由 guard.ps1 換回來 ----------
+$UpdDir = Join-Path $Base 'upd'
+$TrayFile = Join-Path $env:ProgramData 'PCWatchTray\tray.ps1'
 $script:updatedTo = ''
 $script:lastUpdateTry = [datetime]::MinValue
-function Update-Self($ver) {
+$script:guardTry = [datetime]::MinValue
+$script:guardOk = $false
+$script:beatAt = [datetime]::MinValue
+$script:confirmed = $false
+function Read-UpdJson($n) { try { return Get-Content -LiteralPath (Join-Path $UpdDir $n) -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json } catch { return $null } }
+# 讓看守知道主程式還活著；busy 表示正在做比較久的事
+function Set-Beat([string]$what = '') {
+    if (-not $what -and ((Get-Date) - $script:beatAt).TotalSeconds -lt 60) { return }
+    $script:beatAt = if ($what) { [datetime]::MinValue } else { Get-Date }
+    try { [IO.File]::WriteAllText((Join-Path $UpdDir 'beat.txt'), "$what $([Guid]::NewGuid().ToString('N'))".Trim()) } catch {}
+}
+function Get-FileSha([string]$f) { return (Get-FileHash -LiteralPath $f -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower() }
+function Test-Script([string]$f) {
+    $e = $null; [void][Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e)
+    if ($e.Count) { throw "$(Split-Path -Leaf $f) 內容有錯（第 $($e[0].Extent.StartLineNumber) 行）" }
+}
+# 下載到 $dest 並核對。伺服器是還沒有雜湊值清單的舊版時，只檢查大小和內容
+function Get-UpdFile([string]$name, [string]$ver, $mf, [string]$dest) {
+    Invoke-WebRequest -Uri "$Server/api/agent/file?name=$name&ver=$ver" -Headers @{ 'X-Agent-Key' = $Key } -OutFile $dest -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+    if ($mf) { if ((Get-FileSha $dest) -ne ([string]$mf.files.$name).ToLower()) { throw "$name 檔案驗證失敗，已丟棄" } }
+    if ($name -like '*.ps1') {
+        $txt = Get-Content -LiteralPath $dest -Raw -Encoding UTF8
+        if (-not $txt -or $txt.Length -lt 500 -or $txt -notmatch 'PCWatch') { throw "$name 下載內容不正確" }
+        Test-Script $dest
+    }
+}
+function Get-Manifest([string]$ver) {
+    try { return Invoke-RestMethod -Uri "$Server/api/agent/manifest?ver=$ver" -Headers @{ 'X-Agent-Key' = $Key } -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop }
+    catch { $code = 0; try { $code = [int]$_.Exception.Response.StatusCode } catch {}; if ($code -eq 404 -or $code -eq 401) { return $null }; throw }
+}
+function Update-Self([string]$ver, [bool]$retry = $false) {
     if (-not $ver -or $ver -eq $AgentVer -or $ver -eq $script:updatedTo) { return }
+    if ($ver -notmatch '^[\w.\-]{1,40}$') { return }
+    if (Test-Path (Join-Path $UpdDir 'pending.json')) { return }   # 上一次更新還沒確認完
+    $bad = Read-UpdJson 'bad.json'
+    if ($bad -and [string]$bad.ver -eq $ver -and -not $retry) { return }   # 這一版在這台失敗過
     if ($script:jobs.Count) { return }   # 派送或下載還在跑，等做完再更新，免得結果不見
     if (((Get-Date) - $script:lastUpdateTry).TotalMinutes -lt 5) { return }  # 下載失敗時別每次回報都重試
     $script:lastUpdateTry = Get-Date
+    Set-Beat 'busy'
+    $new = Join-Path $UpdDir 'new'; $old = Join-Path $UpdDir 'old'
     try {
-        $tmp = @{}
-        foreach ($name in @('agent.ps1', 'tray.ps1')) {
-            $dest = "$Base\$name.new"
-            Invoke-WebRequest -Uri "$Server/api/agent/file?name=$name" -Headers @{ 'X-Agent-Key' = $Key } `
-                -OutFile $dest -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
-            $txt = Get-Content $dest -Raw -EA SilentlyContinue
-            if (-not $txt -or $txt.Length -lt 500 -or $txt -notmatch 'PCWatch') { throw "$name 下載內容不正確" }
-            $tmp[$name] = $dest
+        foreach ($d in @($new, $old)) { New-Item -ItemType Directory -Force -Path $d -ErrorAction Stop | Out-Null }
+        $mf = Get-Manifest $ver
+        if ($mf -and [string]$mf.ver -ne $ver) { throw '伺服器的版本又換了，等下一次' }
+        foreach ($n in @('agent.ps1', 'tray.ps1', 'version.txt')) { Get-UpdFile $n $ver $mf (Join-Path $new $n) }
+        if (((Get-Content -LiteralPath (Join-Path $new 'version.txt') -TotalCount 1) -join '').Trim() -ne $ver) { throw 'version.txt 與通知的版本不符' }
+        # 先留好舊版，確定有存到才往下做
+        foreach ($n in @('agent.ps1', 'version.txt')) {
+            Copy-Item -LiteralPath (Join-Path $Base $n) -Destination (Join-Path $old $n) -Force -ErrorAction Stop
+            if ((Get-FileSha (Join-Path $Base $n)) -ne (Get-FileSha (Join-Path $old $n))) { throw '舊版沒有備份成功，先不更新' }
         }
-        # 版本檔（決定版本號，更新後本機版本才會對上新版）
-        $vnew = "$Base\version.txt.new"
-        Invoke-WebRequest -Uri "$Server/api/agent/file?name=version.txt" -Headers @{ 'X-Agent-Key' = $Key } `
-            -OutFile $vnew -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
-        if (((Get-Content $vnew -TotalCount 1) -join '').Trim() -ne $ver) { throw 'version.txt 與通知的版本不符' }
-        foreach ($name in @('agent.ps1', 'tray.ps1')) { Move-Item -Path $tmp[$name] -Destination "$Base\$name" -Force }
-        Move-Item -Path $vnew -Destination "$Base\version.txt" -Force
+        if (Test-Path $TrayFile) { Copy-Item -LiteralPath $TrayFile -Destination (Join-Path $old 'tray.ps1') -Force -ErrorAction Stop }
+        @{ ver = $ver; from = $AgentVer; tries = 0 } | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $UpdDir 'pending.json') -Encoding UTF8 -ErrorAction Stop
+        # version.txt 最後換：看守用它判斷有沒有換完
+        foreach ($n in @('agent.ps1', 'version.txt')) { Copy-Item -LiteralPath (Join-Path $new $n) -Destination (Join-Path $Base $n) -Force -ErrorAction Stop }
+        if (Test-Path $TrayFile) { try { Copy-Item -LiteralPath (Join-Path $new 'tray.ps1') -Destination $TrayFile -Force -ErrorAction Stop } catch { Write-Log "更新托盤失敗：$($_.Exception.Message)" } }
         $script:updatedTo = $ver
         Write-Log "已更新到版本 $ver，準備重新啟動"
         # 用一個獨立程序重啟兩個排程工作（本程序隨即結束）
@@ -454,8 +491,54 @@ function Update-Self($ver) {
         exit 0
     } catch {
         Write-Log "自動更新失敗：$($_.Exception.Message)"
-        Get-ChildItem "$Base\*.new" -EA SilentlyContinue | Remove-Item -Force -EA SilentlyContinue
+        # 換到一半才失敗（例如硬碟滿）：立刻放回舊的，還是不行就交給看守
+        if (Test-Path (Join-Path $UpdDir 'pending.json')) {
+            try {
+                foreach ($n in @('agent.ps1', 'version.txt')) { Copy-Item -LiteralPath (Join-Path $old $n) -Destination (Join-Path $Base $n) -Force -ErrorAction Stop }
+                Remove-Item -LiteralPath (Join-Path $UpdDir 'pending.json') -Force
+            } catch {}
+        }
+        Remove-Item "$new\*" -Force -ErrorAction SilentlyContinue
     }
+}
+# 第一次成功連上看板：新版沒問題，不用退回了
+function Confirm-Update {
+    if ($script:confirmed) { return }
+    $script:confirmed = $true
+    $p = Read-UpdJson 'pending.json'
+    if (-not $p) { return }
+    if ([string]$p.ver -ne $AgentVer) { $script:confirmed = $false; return }
+    Remove-Item -LiteralPath (Join-Path $UpdDir 'pending.json'), (Join-Path $UpdDir 'bad.json') -Force -ErrorAction SilentlyContinue
+    Write-Log "版本 $AgentVer 連線正常"
+}
+# 看守程式：和主程式同一版才更新它，不然還沒輪到這台更新時會先拿到新的看守
+function Ensure-Guard {
+    if (((Get-Date) - $script:guardTry).TotalMinutes -lt $(if ($script:guardOk) { 360 } else { 5 })) { return }
+    $script:guardTry = Get-Date
+    try {
+        $g = Join-Path $Base 'guard.ps1'
+        $mf = Get-Manifest $AgentVer
+        if ($mf -and [string]$mf.ver -eq $AgentVer -and $mf.files.'guard.ps1' -and (-not (Test-Path $g) -or (Get-FileSha $g) -ne [string]$mf.files.'guard.ps1')) {
+            $t = Join-Path $UpdDir 'guard.new.ps1'
+            Get-UpdFile 'guard.ps1' $AgentVer $mf $t
+            Move-Item -LiteralPath $t -Destination $g -Force -ErrorAction Stop
+            Write-Log '已更新看守程式'
+        }
+        if (-not (Test-Path $g)) { return }
+        if (-not (Get-ScheduledTask -TaskName 'PCWatch Guard' -ErrorAction SilentlyContinue)) {
+            $a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$g`""
+            $tr = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 5)
+            $p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+            $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 4) -MultipleInstances IgnoreNew
+            Register-ScheduledTask -TaskName 'PCWatch Guard' -Action $a -Trigger $tr -Principal $p -Settings $s -Force -ErrorAction Stop | Out-Null
+            Write-Log '已建立看守排程'
+        }
+        $script:guardOk = $true
+    } catch { Write-Log "建立看守失敗：$($_.Exception.Message)" }
+}
+function Get-UpdReport {
+    $b = Read-UpdJson 'bad.json'
+    return @{ guard = $script:guardOk; bad = [string]$b.ver; why = [string]$b.why }
 }
 
 # ---------- 鎖定：SYSTEM 不能直接鎖使用者畫面，改用在使用者工作階段執行的排程工作 ----------
@@ -1054,6 +1137,8 @@ function Ensure-AgentTask {
 
 # ---------- 主迴圈 ----------
 Write-Log "啟動，伺服器 $Server"
+New-Item -ItemType Directory -Force -Path $UpdDir -ErrorAction SilentlyContinue | Out-Null
+Remove-Item (Join-Path $Base 'tray.ps1') -Force -ErrorAction SilentlyContinue   # 0.9.33 以前更新時放錯位置的
 Ensure-AgentTask
 Register-LockTask
 Ensure-UvncConfig
@@ -1115,7 +1200,8 @@ while ($true) {
 
     Clear-VncRelays
     if (($now - $lastUvnc).TotalSeconds -ge 20) { Ensure-UvncService; $lastUvnc = $now }
-    $body = @{ id = $id; name = $env:COMPUTERNAME; net = $net; blv = $blv; av = $AgentVer }
+    $body = @{ id = $id; name = $env:COMPUTERNAME; net = $net; blv = $blv; av = $AgentVer; upd = (Get-UpdReport) }
+    Set-Beat
     try {
         if ($script:needInv -or ($now - $lastInv).TotalHours -ge 6) { $body.inv = Get-Inventory }
         if (($now - $lastStat).TotalSeconds -ge 10) { $body.stat = Get-Stat }
@@ -1156,12 +1242,14 @@ while ($true) {
             $blv = $resp.bl.version
             $bl = @($resp.bl.items | Where-Object { $_.pattern })
         }
-        if ($resp.av) { Update-Self ([string]$resp.av) }
+        Confirm-Update
+        Ensure-Guard
+        if ($resp.av) { Update-Self ([string]$resp.av) ([bool]$resp.avRetry) }
         if ($resp.needInv) { $script:needInv = $true }
         $wantProcs = [bool]$resp.procs
         foreach ($c in @($resp.cmds)) {
             if (-not ($c -and $c.cid)) { continue }
-            if ($c.type -eq 'deploy') { $r = Start-Deploy $c; if ($r) { [void]$results.Add($r) } }
+            if ($c.type -eq 'deploy') { Set-Beat 'busy'; $r = Start-Deploy $c; if ($r) { [void]$results.Add($r) } }
             elseif ($c.type -eq 'maint') {
                 try { Start-Maint $c } catch { [void]$results.Add(@{ cid = $c.cid; ok = $false; msg = "無法開始：$($_.Exception.Message)" }) }
             }

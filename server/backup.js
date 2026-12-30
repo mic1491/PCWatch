@@ -129,7 +129,7 @@ function sendMail(o) {
       await cmd(`RCPT TO:<${o.to}>`, [250, 251], '收件人');
       await cmd('DATA', [354], '傳送');
       const bd = 'pcw' + crypto.randomBytes(12).toString('hex');
-      const msg = [`From: =?utf-8?B?${b64('PCWatch 備份')}?= <${o.user}>`, `To: <${o.to}>`, `Subject: =?utf-8?B?${b64(o.subject)}?=`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`, `Message-ID: <${bd}@${host}>`, 'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${bd}"`, '',
+      const msg = [`From: =?utf-8?B?${b64('PCWatch')}?= <${o.user}>`, `To: <${o.to}>`, `Subject: =?utf-8?B?${b64(o.subject)}?=`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`, `Message-ID: <${bd}@${host}>`, 'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${bd}"`, '',
         '--' + bd, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(o.text))];
       if (o.file) msg.push('--' + bd, `Content-Type: application/octet-stream; name="${o.name}"`, `Content-Disposition: attachment; filename="${o.name}"`, 'Content-Transfer-Encoding: base64', '', wrap(o.file.toString('base64')));
       msg.push(`--${bd}--`, '.');
@@ -314,6 +314,6 @@ function create(ctx) {
       return send(res, 404, { error: 'not found' });
     } catch (e) { if (e.user) return send(res, 400, { error: e.message }); throw e; }
   }
-  return { api, run, warn };
+  return { api, run, warn, last: () => last };
 }
 module.exports = { prepare, create, atomicWrite, verify, encrypt, decrypt, makeKey, sendMail };

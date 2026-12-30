@@ -48,6 +48,7 @@ type Resp struct {
 	NeedInv bool   `json:"needInv"`
 	Procs   bool   `json:"procs"`
 	Av      string `json:"av"`
+	AvRetry bool   `json:"avRetry"`
 	Bl      *struct {
 		Version int64 `json:"version"`
 		Items   []struct {
@@ -517,7 +518,7 @@ func agentMain() {
 			}
 			reported = seen
 		}
-		body := M{"id": id, "name": host, "plat": platName, "net": nt, "blv": blv, "av": Version}
+		body := M{"id": id, "name": host, "plat": platName, "net": nt, "blv": blv, "av": Version, "upd": M{"bad": readTrim(filepath.Join(base, "bad-version")), "why": ""}}
 		if needInv || now.Sub(lastInv) > 6*time.Hour {
 			body["inv"] = inventory()
 		}
@@ -622,6 +623,9 @@ func agentMain() {
 			resMu.Lock()
 			idle := jobs == 0 && len(result) == 0
 			resMu.Unlock()
+			if rp.AvRetry {
+				os.Remove(filepath.Join(base, "bad-version"))
+			}
 			if idle {
 				selfUpdate(rp.Av)
 			}

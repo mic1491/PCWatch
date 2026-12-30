@@ -626,6 +626,13 @@ dl{grid-template-columns:92px 1fr}
       <div class="clsrow mact"><button class="pri" id="bkSave">儲存</button><button id="bkMail">現在寄一份</button><span class="muted" id="bkMailSt"></span></div>
     </div>
     <div class="panel">
+      <h3>出事時通知我</h3>
+      <label class="mline"><input type="checkbox" id="ntOn"> 寄信到上面的收件信箱</label>
+      <p class="muted">會通知：電腦更新失敗、伺服器異常重啟或更新失敗、備份失敗、伺服器硬碟剩不到 5 GB。同一件事只寄一次，一小時最多一封。</p>
+      <div class="clsrow"><span>電腦超過</span><input type="number" id="ntDays" min="0" max="365" style="width:80px"><span>天沒回報也通知（填 0 不通知）</span></div>
+      <div class="clsrow mact"><button class="pri" id="ntSave">儲存</button><button id="ntTest">寄一封測試信</button><span class="muted" id="ntSt"></span></div>
+    </div>
+    <div class="panel">
       <h3>用備份檔還原</h3>
       <p class="muted">換伺服器或信箱裡的備份要還原時用。上面清單裡的備份，直接按「還原」就好。</p>
       <div class="clsrow"><input type="file" id="bkFile" accept=".pcwbak,.gz"><input type="password" id="bkFPw" placeholder="備份密碼" autocomplete="off"><button class="danger" id="bkUp">還原</button></div>
@@ -760,7 +767,7 @@ $$('nav button').forEach((b) => (b.onclick = () => {
   if (view === 'maint') loadMaint();
   if (view === 'auto') loadAuto();
   if (view === 'stats') loadStats();
-  if (view === 'backup') loadBackup();
+  if (view === 'backup') { loadBackup(); loadNotify(); }
   if (view === 'debug') loadDebug();
   if (view === 'topo') { tpFit = true; loadTopo(); }
 }));
@@ -1427,8 +1434,8 @@ let warnKey = '';
 function renderWarn(w) {
   const k = JSON.stringify(w); if (k === warnKey) return; warnKey = k;
   let d = $('#warnBar'); if (!d) { d = document.createElement('div'); d.id = 'warnBar'; $('#v-pcs').parentNode.prepend(d); }
-  d.innerHTML = w.map((x) => `<div class="wbar ${x.ok ? 'ok' : ''}"><span>${esc(x.text)}</span></div>`).join('') + (w.length ? '<div class="clsrow" style="margin-bottom:14px"><button class="mini" id="wGo">看備份</button><button class="mini" id="wOk">知道了</button></div>' : '');
-  if (w.length) { $('#wGo').onclick = () => $('nav [data-view=backup]').click(); $('#wOk').onclick = async () => { d.innerHTML = ''; await api('/api/backup/ack', {}).catch(() => {}); }; }
+  d.innerHTML = w.map((x) => `<div class="wbar ${x.ok ? 'ok' : ''}"><span>${esc(x.text)}</span></div>`).join('') + (w.length ? '<div class="clsrow" style="margin-bottom:14px"><button class="mini" id="wGo">查看</button><button class="mini" id="wOk">知道了</button></div>' : '');
+  if (w.length) { $('#wGo').onclick = () => $(`nav [data-view=${w.find((x) => x.go) ? w.find((x) => x.go).go : 'backup'}]`).click(); $('#wOk').onclick = async () => { d.innerHTML = ''; await api('/api/backup/ack', {}).catch(() => {}); }; }
 }
 let BK = null;
 async function loadBackup(keep) {
@@ -1458,6 +1465,60 @@ $('#bkUp').onclick = async () => {
   const f = $('#bkFile').files[0]; if (!f) return toast('請先選備份檔'); if (!confirm(bkAsk)) return;
   try { const r = await fetch('/api/backup/restore-upload', { method: 'POST', headers: { 'X-Backup-Pass': encodeURIComponent($('#bkFPw').value) }, body: f }), j = await r.json(); if (!r.ok) throw new Error(j.error); $('#bkFPw').value = ''; bkRestored(j); } catch (e) { toast('失敗：' + e.message); }
 };
+async function loadNotify() {
+  let n; try { n = await api('/api/notify'); } catch { return; }
+  $('#ntOn').checked = n.on; $('#ntDays').value = n.offDays; $('#ntTest').disabled = !n.mail;
+  $('#ntSt').textContent = !n.mail ? '還沒設定信箱，請先在上面「寄到信箱」填好並儲存' : n.err ? '上次寄送失敗：' + n.err : n.wait ? `有 ${n.wait} 件等著寄出` : n.sentAt ? '上次通知：' + new Date(n.sentAt).toLocaleString('zh-TW') : '';
+}
+$('#ntSave').onclick = async () => { try { await api('/api/notify', { on: $('#ntOn').checked, offDays: $('#ntDays').value }); toast('已儲存'); loadNotify(); } catch (e) { toast('失敗：' + e.message); } };
+$('#ntTest').onclick = async (e) => { e.target.disabled = true; $('#ntSt').textContent = '寄送中…'; try { await api('/api/notify/test', {}); toast('已寄出，請到信箱確認'); } catch (err) { toast('失敗：' + err.message); } await loadNotify(); };
+
+// ---------- 學生端分批更新 ----------
+let RO = null, roTimer = null;
+const roAgo = (t) => { const n = Math.max(0, Math.round((Date.now() - t) / 60000)); return n < 60 ? `${n} 分鐘` : n < 2880 ? `${Math.floor(n / 60)} 小時` : `${Math.floor(n / 1440)} 天`; };
+async function loadRollout() {
+  clearTimeout(roTimer);
+  try { RO = await api('/api/rollout'); } catch { return; }
+  if (!$('#roBody')) return;
+  const T = { win: 'Windows', unix: 'macOS、Linux' };
+  $('#roBody').innerHTML = ['win', 'unix'].map((k) => {
+    const s = RO[k]; if (!s.total || !s.cur) return '';
+    const st = s.stopped ? '<span class="tag fail">有電腦退回，已停止</span>' : !s.old ? '<span class="tag ok">全部都是最新版</span>' : s.released ? `<span class="tag ok">已放給全部</span> 還有 ${s.old} 台等開機後更新` : s.trial.length ? `<span class="tag warn">試用中</span> 其他 ${s.total - s.trial.length} 台先不更新` : `<span class="tag warn">等你選試用電腦</span> ${s.old} 台還是舊版`;
+    const row = (t) => {
+      const x = t.test, tt = x ? (x.st === 'wait' ? `測試退回中，已經 ${roAgo(x.at)}（最久約 15 分鐘，這段時間會離線）` : x.st === 'ok' ? `測試退回成功，花了 ${Math.max(1, Math.round((x.done - x.at) / 60000))} 分鐘` : '測試退回超過 30 分鐘才有回應，請看這台的紀錄') : '';
+      return `<tr><td>${esc(t.name)}${t.online ? '' : ' <span class="muted">離線</span>'}</td><td>${t.done ? `<span class="tag ok">已更新</span>${t.at ? ` <span class="muted">${roAgo(t.at)}前</span>` : ''}` : `<span class="muted">${esc(t.ver || '—')}，等待更新</span>`}${tt ? `<div class="muted">${esc(tt)}</div>` : ''}</td><td>${k === 'win' && t.done ? `<button class="mini" data-rot="${esc(t.id)}" data-n="${esc(t.name)}" ${t.guard && t.online && !(x && x.st === 'wait') ? '' : 'disabled'}>測試退回</button>` : ''}</td></tr>`;
+    };
+    return `<div style="margin:12px 0"><b>${T[k]}　${esc(s.cur)}</b>　${st}
+      ${s.trial.length ? `<div class="mtbl"><table><tr><th>試用電腦</th><th>狀態</th><th></th></tr>${s.trial.map(row).join('')}</table></div>` : ''}
+      ${s.bad.length ? `<p style="color:#b91c1c;margin:8px 0">更新失敗並退回：${s.bad.map((x) => `${esc(x.name)}${x.why ? `（${esc(x.why)}）` : ''} ${x.retry ? '重試中' : `<button class="mini" data-ror="${esc(x.id)}">再試一次</button>`}`).join('、')}</p>` : ''}
+      ${s.old && (!s.released || s.stopped) ? `<button class="${s.trial.length && s.trial.every((t) => t.done) && !s.bad.length ? 'pri' : ''}" data-rog="${k}">放給全部</button>` : ''}</div>`;
+  }).join('') || '<p class="muted">還沒有電腦</p>';
+  $('#roAuto').checked = RO.auto;
+  const h = [...machines].sort((a, b) => pcName(a).localeCompare(pcName(b), undefined, { numeric: true })).map((m) => `<button class="${RO.trial.includes(m.id) ? 'on' : ''} ${m.online ? '' : 'off'}" aria-pressed="${RO.trial.includes(m.id)}" data-rop="${esc(m.id)}">${esc(pcName(m))}</button>`).join('');
+  if ($('#roPcs').dataset.h !== h) { $('#roPcs').dataset.h = h; $('#roPcs').innerHTML = h || '<span class="muted">還沒有電腦</span>'; }
+  if (!RO.trial.length && machines.length && !$('#roPick').dataset.o) { $('#roPick').dataset.o = 1; $('#roPick').open = true; }
+  if (view === 'setup') roTimer = setTimeout(loadRollout, 10000);
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-rop],[data-rog],[data-ror],[data-rot]'); if (!b) return;
+  const d = b.dataset;
+  try {
+    if (d.rop) await api('/api/rollout/settings', { trial: RO.trial.includes(d.rop) ? RO.trial.filter((x) => x !== d.rop) : [...RO.trial, d.rop] });
+    if (d.rog) {
+      const s = RO[d.rog], why = s.bad.length ? '已經有電腦更新失敗並退回，' : !s.trial.length ? '還沒有電腦試用過，' : !s.trial.every((t) => t.done) ? '試用電腦還沒更新完，' : '';
+      if (!confirm(`${why}確定要把 ${s.cur} 放給其他 ${s.old} 台電腦？`)) return;
+      await api('/api/rollout/release', { kind: d.rog }); toast('已放給全部，電腦會在幾分鐘內更新');
+    }
+    if (d.ror) { await api('/api/rollout/retry', { id: d.ror }); toast('會再試一次'); }
+    if (d.rot) {
+      if (!confirm(`要送一個故意壞掉的版本給「${d.n}」嗎？\n\n它會離線，最久約 15 分鐘後應該自己回來。沒有回來的話，要到那台電腦重新執行安裝檔。`)) return;
+      await api('/api/rollout/test', { id: d.rot }); toast('已開始測試');
+    }
+    loadRollout();
+  } catch (err) { toast('失敗：' + err.message); }
+});
+document.addEventListener('change', async (e) => { if (e.target.id === 'roAuto') { try { await api('/api/rollout/settings', { auto: e.target.checked }); toast('已儲存'); } catch (err) { toast('失敗：' + err.message); } } });
+
 // ---------- 教室 ----------
 let clsSel = new Set(), clsQ = [], clsJobs = [], clsApps = [], clsMax = 300 * 1048576, clsTimer = null, clsBusy = false, clsScanItems = [], clsOpenJobs = new Set();
 const fmtSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
@@ -2013,7 +2074,7 @@ async function loadSetup() {
       </div>
       <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
         <input type="checkbox" id="updAuto">
-        <span>GitHub 有新版時自動更新伺服器（每 6 小時背景檢查一次；伺服器更新後，所有學生端會自動跟著更新）</span>
+        <span>GitHub 有新版時自動更新伺服器（每 6 小時檢查一次。學生電腦不會跟著全部更新，要看下面的「學生端更新」）</span>
       </label>
       <div id="updMsg" class="muted" style="margin-top:6px"></div>
       <div id="updProg" style="display:none;margin-top:8px">
@@ -2024,8 +2085,16 @@ async function loadSetup() {
       </div>
       <div id="updBackup" class="muted" style="margin-top:6px"></div>
     </div>
-    <p id="agentUpd" class="muted"></p>
     <p class="muted">免裝 Git，更新時會自動保留 <code>data\\</code> 內的密碼、紀錄與設定檔。看板按鈕沒反應時，可以 <a href="/api/setup/updater" download>下載手動更新檔（.bat）</a>，在<b>裝伺服器的那台電腦</b>上雙擊就會更新，放在哪個資料夾都可以。發新版時只需更新 <code>version.txt</code> 第一行版號並推送至 GitHub。</p>
+  </div>
+  <div class="panel" id="roPanel"><h3>學生端更新</h3>
+    <p class="muted">新版先給試用電腦，確認沒問題再放給全部。Windows 電腦更新後連不上看板，會自己換回舊版。</p>
+    <div id="roBody"></div>
+    <details id="roPick"><summary>選試用電腦</summary>
+      <p class="muted">建議選 2 到 3 台平常都開著、你也方便走過去看的電腦。</p>
+      <div id="roPcs" class="clspcs"></div>
+    </details>
+    <label class="mline" style="margin-top:10px"><input type="checkbox" id="roAuto"> 試用電腦全部更新滿 24 小時、都沒有退回，就自動放給全部</label>
   </div>
   <div class="panel"><h3>啟用遠端控制（UltraVNC 全自動安裝）</h3>
     <p>詳細資料裡的「遠端控制」按鈕，透過 UltraVNC 接管學生電腦並由伺服器自動帶入密碼。</p>
@@ -2056,12 +2125,11 @@ async function loadSetup() {
       <dt>電腦端最新版</dt><dd>${esc(st.agentVer || '—')}</dd>
     </dl>
   </div>`;
-  const au = $('#agentUpd');
-  if (au) au.textContent = st.agentOld ? `目前有 ${st.agentOld} 台在線電腦還不是最新版，會自動更新中。` : '所有在線電腦都已是最新版 agent。';
+  loadRollout();
   function renderUpd(u) {
     const el = $('#updStatus');
     if (!el) return;
-    $('#updAuto').checked = u.autoUpdate !== false;
+    $('#updAuto').checked = !!u.autoUpdate;
     if (u.updating) {
       el.innerHTML = '<span class="tag warn">伺服器正在更新並重啟中…</span>';
     } else if (u.hasUpdate) {
@@ -2135,7 +2203,7 @@ async function loadSetup() {
     catch (e) { $('#updMsg').textContent = '失敗：' + e.message; }
   };
   $('#updApply').onclick = async () => {
-    if (!confirm('確定要從 GitHub 下載最新版並重啟伺服器？（所有設定與紀錄都會保留，更新期間看板會短暫斷線約 15～30 秒）')) return;
+    if (!confirm('確定要從 GitHub 下載最新版並重啟伺服器？（所有設定與紀錄都會保留，更新期間看板會短暫斷線約 15～30 秒。新版打不開會自動還原）')) return;
     const startVer = window.__updCurVer || '';
     $('#updMsg').textContent = '';
     try { await api('/api/update/apply', {}); startUpdatePoll(startVer, '更新'); }

@@ -54,6 +54,7 @@ $task = 'PCWatch Agent'
 
 # ---------- 停掉舊版 ----------
 if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
+    Stop-ScheduledTask -TaskName 'PCWatch Guard' -ErrorAction SilentlyContinue
     Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*PCWatch\agent.ps1*' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -61,7 +62,10 @@ if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
 
 # ---------- 複製檔案 ----------
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
+# 重新安裝就從頭來：清掉上一次更新留下的紀錄
+Remove-Item -LiteralPath (Join-Path $dir 'upd') -Recurse -Force -ErrorAction SilentlyContinue
 Copy-Item -Path (Join-Path $PSScriptRoot 'agent.ps1') -Destination $dir -Force
+if (Test-Path (Join-Path $PSScriptRoot 'guard.ps1')) { Copy-Item -Path (Join-Path $PSScriptRoot 'guard.ps1') -Destination $dir -Force }
 if (Test-Path (Join-Path $PSScriptRoot 'version.txt')) { Copy-Item -Path (Join-Path $PSScriptRoot 'version.txt') -Destination $dir -Force }
 @{ server = $Server; key = $Key } | ConvertTo-Json | Set-Content -Path (Join-Path $dir 'config.json') -Encoding UTF8
 

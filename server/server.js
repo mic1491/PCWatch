@@ -26,6 +26,11 @@ function versionMeta() {
   } catch { return { version: '', date: '' }; }
 }
 function agentVer() { return versionMeta().version; }
+function agentFileBuf(name, ver) {
+  let b; try { b = fs.readFileSync(path.join(AGENT_DIST, name)); } catch { return null; }
+  if (!/^test-/.test(ver || '')) return b;
+  const t = rollout.testFile(ver, name, b.toString('utf8')); return t === null ? null : Buffer.from(t, 'utf8');
+}
 const CFG_FILE = path.join(DATA, 'config.json');
 const STATE_FILE = path.join(DATA, 'state.json');
 const EVENTS_FILE = path.join(DATA, 'events.log');
@@ -96,7 +101,10 @@ if (fs.existsSync(CFG_FILE)) {
   }
 }
 
-const PORT = Number(process.env.PORT || config.port || 8787);
+// 0.9.34 起伺服器自動更新預設關閉；舊設定也關一次，之後照管理者的選擇
+if (!config.autoUpdateAsk) { config.autoUpdateAsk = 1; config.autoUpdate = false; saveConfig(); }
+const SMOKE = process.argv.includes('--smoke');   // 更新前試開：用隨機埠開起來、自己連一次就結束
+const PORT = SMOKE ? 0 : Number(process.env.PORT || config.port || 8787);
 const HOLD_MS = 5000;          // 電腦端連線最多等幾毫秒（有指令就立刻回）
 const ONLINE_MS = 20000;       // 多久沒回報算離線
 const CMD_TTL_MS = 60000;      // 指令 60 秒內沒送達就作廢（避免電腦隔天開機才關機）
@@ -113,10 +121,17 @@ function save() {
   backupLib.atomicWrite(STATE_FILE, JSON.stringify(state));
 }
 setInterval(() => { try { save(); } catch (e) { console.error('存檔失敗', e.message); } }, 10000);
+// 沒料到的錯誤：先存檔、寫下原因再結束，由「PCWatch Server Watch」排程重新啟動
+process.on('uncaughtException', (e) => {
+  try { fs.appendFileSync(path.join(DATA, 'crash.log'), `${new Date().toLocaleString('sv')} ${versionMeta().version} ${e && e.stack || e}\n\n`); } catch {}
+  try { fs.writeFileSync(path.join(DATA, 'crash.json'), JSON.stringify({ at: Date.now(), msg: String(e && e.message || e).slice(0, 300) })); } catch {}
+  console.error(e); try { dirty = true; save(); saveUsage(); } catch {}
+  process.exit(1);
+});
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { dirty = true; saveUsage(); try { save(); } catch {} process.exit(0); });
 
 // ---------- 永久事件紀錄（稽核 log）----------
-const KIND_NAMES = { login: '登入', 'login-fail': '登入失敗', cmd: '下指令', deploy: '派送', schedule: '排程', remote: '遠端控制', blacklist: '黑名單', rule: '視窗規則', usb: 'USB', help: '求助', tray: '托盤', maint: '維護', system: '系統', 'new': '新電腦' };
+const KIND_NAMES = { login: '登入', 'login-fail': '登入失敗', cmd: '下指令', deploy: '派送', schedule: '排程', remote: '遠端控制', blacklist: '黑名單', rule: '視窗規則', usb: 'USB', help: '求助', tray: '托盤', maint: '維護', system: '系統', update: '更新失敗', 'new': '新電腦' };
 function logEvent(kind, machineId, text, extra = {}) {
   try {
     if (fs.existsSync(EVENTS_FILE) && fs.statSync(EVENTS_FILE).size > MAX_EVENTS) {
@@ -548,10 +563,11 @@ async function agentSync(req, res) {
     if (D.flips.length >= 3) { D.dup = { at: now, names: [m.name, nm] }; addAlert(id, 'new', `有兩台電腦的識別碼相同，看板只會顯示一台：${m.name}、${nm}`, { proc: 'dup' }, 3600000); }
   }
   m.name = nm || m.name;
-  if (b.av) m.agentVer = str(b.av, 20);
+  const oldVer = m.agentVer; if (b.av) m.agentVer = str(b.av, 20);
   if (b.plat === 'mac' || b.plat === 'linux') m.plat = b.plat; else delete m.plat;
   const gone = now - (m.lastSeen || 0) > 180000;
   m.lastSeen = now;
+  try { rollout.onSync(m, b, oldVer); } catch (e) { console.error('分批更新處理失敗', e.message); }
   const L = getLive(id);
   if (gone) L.bootSeq = (L.bootSeq || 0) + 1;
   L.ip = clientIp(req);
@@ -620,8 +636,8 @@ async function agentSync(req, res) {
     }
     const out = { cmds, needInv: !m.inv || !!m.invStale, procs: t < L.wantProcsUntil, usb: maint.usbOn() };
     if (b.blv !== state.blacklist.version) out.bl = state.blacklist;
-    const av = m.plat ? unix.ver() : agentVer();
-    if (av && b.av && b.av !== av) out.av = av;
+    const av = rollout.offer(m);
+    if (av && b.av && b.av !== av) { out.av = av; if (rollout.retry(m)) out.avRetry = true; }
     if (!res.writableEnded) send(res, 200, out);
   };
   if (L.queue.length || !m.inv || b.blv !== state.blacklist.version) return reply();
@@ -840,14 +856,24 @@ async function api(req, res, url) {
     return rs.pipe(res);
   }
   if (p === '/api/agent/unix') return unix.agentFile(req, res, url);
+  if (p === '/api/health') {   // 給 health.js 用；版本只告訴本機
+    const lo = /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '');
+    return send(res, 200, lo ? { ok: true, ver: versionMeta().version } : { ok: true });
+  }
+  if (p === '/api/agent/manifest') {   // 更新前先拿雜湊值，下載後核對
+    if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
+    const want = str(url.searchParams.get('ver'), 40), files = {};
+    for (const n of ['agent.ps1', 'tray.ps1', 'version.txt', 'guard.ps1']) { const b = agentFileBuf(n, want); if (b) files[n] = crypto.createHash('sha256').update(b).digest('hex'); }
+    return send(res, 200, { ver: /^test-/.test(want) ? want : agentVer(), files });
+  }
   if (p === '/api/agent/file') {
     if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
     const name = str(url.searchParams.get('name'), 40);
-    if (!['agent.ps1', 'tray.ps1', 'version.txt', 'maint.ps1'].includes(name)) return send(res, 404, { error: 'no file' });
-    const fp = path.join(AGENT_DIST, name);
-    if (!fs.existsSync(fp)) return send(res, 404, { error: 'file gone' });
+    if (!['agent.ps1', 'tray.ps1', 'version.txt', 'maint.ps1', 'guard.ps1'].includes(name)) return send(res, 404, { error: 'no file' });
+    const fb = agentFileBuf(name, str(url.searchParams.get('ver'), 40));
+    if (!fb) return send(res, 404, { error: 'file gone' });
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-    return fs.createReadStream(fp).pipe(res);
+    return res.end(fb);
   }
   if (p === '/api/login' && req.method === 'POST') return login(req, res);
   if (p === '/api/logout') {
@@ -878,7 +904,7 @@ async function api(req, res, url) {
     const meta = versionMeta();
     const av = meta.version;
     const uv = unix.ver(), agentOld = Object.values(state.machines).filter((m) => { const v = m.plat ? uv : av; return now - (m.lastSeen || 0) < ONLINE_MS && m.agentVer && v && m.agentVer !== v; }).length;
-    return send(res, 200, { now, machines, unacked: state.alerts.filter((a) => !a.acked).length, warn: backup.warn(), blv: state.blacklist.version,
+    return send(res, 200, { now, machines, unacked: state.alerts.filter((a) => !a.acked).length, warn: [...backup.warn(), ...srvWarn(), ...rollout.warn()], blv: state.blacklist.version,
       ver: meta.version, date: meta.date, author: AUTHOR, agentVer: av, agentOld });
   }
   if (p === '/api/shot') {
@@ -990,8 +1016,11 @@ async function api(req, res, url) {
     return send(res, 200, { schedules: state.schedules });
   }
   if (p === '/api/topo' || p.startsWith('/api/topo/')) return topo.api(p, req, res);
+  if (p === '/api/rollout' || p.startsWith('/api/rollout/')) return rollout.api(p, req, res);
+  if (p === '/api/notify' || p.startsWith('/api/notify/')) return notify.api(p, req, res);
   if (p === '/api/unix' || p === '/api/unix/new') return unix.api(p, req, res);
   if (p === '/api/debug' || p.startsWith('/api/debug/')) return debug.api(p, req, res);
+  if (p === '/api/backup/ack') { config.srvAck = Date.now(); saveConfig(); }
   if (p === '/api/backup' || p.startsWith('/api/backup/')) return backup.api(p, req, res, url);
   if (p === '/api/maint' || p.startsWith('/api/maint/')) return maint.api(p, req, res, url);
   if (p === '/api/class' || p.startsWith('/api/class/')) return classApi(p, req, res, url);
@@ -1098,12 +1127,12 @@ async function api(req, res, url) {
   }
   if (p === '/api/update' && req.method === 'GET') {
     const vm = versionMeta();
-    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate !== false, progress: updateProgress(), ...backupInfo() });
+    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate === true, progress: updateProgress(), ...backupInfo() });
   }
   if (p === '/api/update/check' && req.method === 'POST') {
     await checkGithubUpdate({ autoApply: false });
     const vm = versionMeta();
-    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate !== false });
+    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate === true });
   }
   if (p === '/api/update/apply' && req.method === 'POST') {
     const r = triggerServerUpdate();
@@ -1176,7 +1205,7 @@ async function api(req, res, url) {
   if (p === '/api/setup/package') {
     const u = pickServerUrl(req, url.searchParams.get('server'));
     const dir = path.join(__dirname, 'agent-dist');
-    const names = ['agent.ps1', 'tray.ps1', 'install.ps1', '安裝.bat', 'uninstall.ps1', '移除.bat', 'version.txt'];
+    const names = ['agent.ps1', 'guard.ps1', 'tray.ps1', 'install.ps1', '安裝.bat', 'uninstall.ps1', '移除.bat', 'version.txt'];
     const files = [];
     for (const n of names) {
       const fp = path.join(dir, n);
@@ -1212,6 +1241,22 @@ const STATIC = {
 };
 const debug = require('./debug.js')({ state, config, send, readJson, str, logEvent, clientIp, readBuffer, touch: () => { dirty = true; }, version: () => versionMeta().version, baseUrl: (req) => pickServerUrl(req) });
 const unix = require('./unix.js')({ config, send, safeEq, str, baseUrl: (req) => pickServerUrl(req) });
+const notify = require('./notify.js')({ DATA, config, saveConfig, state, send, readJson, logEvent, backupLast: () => backup.last() });
+const rollout = require('./rollout.js')({ config, saveConfig, state, touch: () => { dirty = true; }, vers: (k) => (k === 'unix' ? unix.ver() : agentVer()), addAlert, logEvent, send, readJson, str, onlineMs: ONLINE_MS, notify: notify.add });
+// 伺服器自己的狀況：異常重啟、更新後自動還原
+const readData = (n) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, n), 'utf8').replace(/^\uFEFF/, '')); } catch { return null; } };
+function srvWarn() {
+  const w = [], x = readData('watch.json'), b = readData('update-bad.json'), ack = config.srvAck || 0, t = (at) => new Date(at).toLocaleString('sv').slice(5, 16);
+  const l = x && Array.isArray(x.restarts) ? x.restarts[x.restarts.length - 1] : null;
+  if (l && l.at > ack) w.push({ text: `伺服器在 ${t(l.at)} 沒有回應，已自動重新啟動（${str(l.why, 200)}）` });
+  if (b && b.at > ack) w.push({ go: 'setup', text: `伺服器更新到 ${str(b.ver, 40)} 失敗，已自動還原（${str(b.why, 200)}）` });
+  return w;
+}
+function srvNotify() {
+  const x = readData('watch.json'), b = readData('update-bad.json');
+  for (const l of (x && x.restarts || []).filter((r) => Date.now() - r.at < 86400000)) notify.add('srv:' + l.at, `伺服器在 ${new Date(l.at).toLocaleString('sv').slice(0, 16)} 沒有回應，已自動重新啟動（${str(l.why, 200)}）`);
+  if (b && Date.now() - b.at < 86400000) notify.add('srv:bad' + b.at, `伺服器更新到 ${str(b.ver, 40)} 失敗，已自動還原（${str(b.why, 200)}）`);
+}
 const handler = async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
@@ -1426,12 +1471,27 @@ const backup = backupLib.create({
   DATA, config, saveConfig, send, readJson, readBuffer, str, logEvent, notes: startNotes, version: () => versionMeta().version, restart: restartServer,
   flush: () => { dirty = true; save(); usageDirty = true; saveUsage(); }, freeze: () => { frozen = true; }, extraFiles: () => maint.keepFiles(),
 });
+// 看守排程：每分鐘檢查伺服器有沒有回應。只在伺服器是由排程以 SYSTEM 執行時建立
+function ensureWatch() {
+  if (process.platform !== 'win32') return;
+  const has = (n) => { const { spawnSync } = require('child_process'); return spawnSync('schtasks.exe', ['/query', '/tn', n], { windowsHide: true, timeout: 15000 }).status === 0; };
+  try {
+    if (!has('PCWatch Server') || has('PCWatch Server Watch')) return;
+    const q = (x) => `'${x.replace(/'/g, "''")}'`;
+    spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command',
+      `$a = New-ScheduledTaskAction -Execute ${q(process.execPath)} -Argument ${q(`"${path.join(__dirname, 'watch.js')}"`)} -WorkingDirectory ${q(__dirname)};` +
+      '$t = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 1);' +
+      "$p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest;" +
+      '$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 3) -MultipleInstances IgnoreNew;' +
+      "Register-ScheduledTask -TaskName 'PCWatch Server Watch' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null"], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+  } catch (e) { console.error('建立看守排程失敗', e.message); }
+}
 function triggerServerUpdate() {
   if (updateState.updating) return { ok: false, error: '更新正在進行中' };
   const script = path.join(__dirname, 'update-server.ps1');
   if (!fs.existsSync(script)) return { ok: false, error: '找不到 update-server.ps1' };
   if (process.platform !== 'win32') return { ok: false, error: '自動更版腳本僅支援 Windows 伺服器' };
-  try { backup.run('-update'); } catch (e) { console.error('更新前備份失敗', e.message); }
+  try { backup.run('-update'); } catch (e) { return { ok: false, error: '更新前備份失敗，先不更新：' + e.message }; }
   updateState.updating = true;
   updateState.lastError = '';
   const runId = 'u' + Date.now().toString(36);
@@ -1510,7 +1570,7 @@ async function checkGithubUpdate({ autoApply = false } = {}) {
     updateState.latestDate = latestDate;
     updateState.checkedAt = Date.now();
     updateState.hasUpdate = isNewerVer(latestVer, cur);
-    if (updateState.hasUpdate && autoApply && config.autoUpdate !== false && !updateState.updating) {
+    if (updateState.hasUpdate && autoApply && config.autoUpdate === true && !updateState.updating && (readData('update-bad.json') || {}).ver !== latestVer) {
       console.log(`發現 GitHub 新版 ${latestVer}（目前 ${cur}），自動更新伺服器…`);
       triggerServerUpdate();
     }
@@ -1520,7 +1580,16 @@ async function checkGithubUpdate({ autoApply = false } = {}) {
   }
 }
 
-server.listen(PORT, () => {
+if (SMOKE) {
+  setTimeout(() => { console.error('試開逾時'); process.exit(1); }, 25000);
+  server.listen(0, '127.0.0.1', async () => {
+    const pt = server.address().port, get = (u) => new Promise((ok, no) => require(scheme === 'https' ? 'https' : 'http').get({ host: '127.0.0.1', port: pt, path: u, rejectUnauthorized: false }, (r) => { let b = ''; r.on('data', (c) => { b += c; }); r.on('end', () => (r.statusCode === 200 && b ? ok(b) : no(new Error(u + ' 回應 ' + r.statusCode)))); }).on('error', no));
+    try { await get('/'); await get('/api/health'); Object.values(state.machines).map((m) => summary(m, Date.now())); console.log('SMOKE OK ' + versionMeta().version); process.exit(0); }
+    catch (e) { console.error('試開失敗：' + e.message); process.exit(1); }
+  });
+} else server.listen(PORT, () => {
+  try { fs.writeFileSync(path.join(DATA, 'server.pid'), JSON.stringify({ pid: process.pid, at: Date.now() })); } catch {}
+  setTimeout(ensureWatch, 5000).unref(); setTimeout(srvNotify, 20000).unref();
   console.log('PCWatch 伺服器已啟動' + (scheme === 'https' ? '（HTTPS 加密）' : ''));
   for (const u of localUrls()) console.log('  看板網址：' + u);
   console.log('  電腦端金鑰：' + config.agentKey);

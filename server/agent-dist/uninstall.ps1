@@ -1,5 +1,6 @@
 ﻿# 移除 PCWatch 電腦端程式（請用系統管理員身分執行）
 $ErrorActionPreference = 'SilentlyContinue'
+Unregister-ScheduledTask -TaskName 'PCWatch Guard' -Confirm:$false   # 要先停，不然會把主程式再叫起來
 Stop-ScheduledTask -TaskName 'PCWatch Agent'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*PCWatch\agent.ps1*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }

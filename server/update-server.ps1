@@ -31,47 +31,89 @@ function Progress($phase, $pct, $msg, $ok = $true, $ver = '') {
 
 $backupDir = Join-Path $dataDir 'backup-prev'   # 更新前的「上一版」備份槽（供還原）
 
-function Restart-ServerAndTray {
-    if ($NoRestart) { return }
-    if (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue) {
-        Start-ScheduledTask -TaskName 'PCWatch Server'
+$lockFile = Join-Path $dataDir 'update.lock'         # 有這個檔案時，看守排程不會來重啟伺服器
+$badFile = Join-Path $dataDir 'update-bad.json'
+
+function Test-ServerTask { return $null -ne (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue) }
+function Get-NodeExe {
+    try { $e = (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction Stop).Actions[0].Execute.Trim('"'); if ($e -and (Test-Path $e)) { return $e } } catch {}
+    $c = Get-Command node -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    return $null
+}
+# 執行 node，回傳 @{ ok; text }；超過時間就結束它
+function Invoke-Node([string]$node, [string[]]$argv, [int]$sec, [string]$cwd) {
+    $o = Join-Path $env:TEMP "pcw-node-$PID.out"; $e = Join-Path $env:TEMP "pcw-node-$PID.err"
+    try {
+        $p = Start-Process -FilePath $node -ArgumentList $argv -WorkingDirectory $cwd -NoNewWindow -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
+        $null = $p.Handle   # 先取一次，結束後才讀得到結束碼
+        if (-not $p.WaitForExit($sec * 1000)) { try { $p.Kill() } catch {}; return @{ ok = $false; text = "超過 $sec 秒沒有完成" } }
+        $p.WaitForExit()
+        $t = ((@(Get-Content $o -Encoding UTF8 -ErrorAction SilentlyContinue) + @(Get-Content $e -Encoding UTF8 -ErrorAction SilentlyContinue) | Where-Object { "$_".Trim() } | Select-Object -Last 2) -join ' ').Trim()
+        return @{ ok = ($p.ExitCode -eq 0); text = $t }
+    } catch { return @{ ok = $false; text = $_.Exception.Message } }
+    finally { Remove-Item $o, $e -Force -ErrorAction SilentlyContinue }
+}
+function Copy-Over([string]$from) {
+    Get-ChildItem -Path $from -Force | Where-Object { $_.Name -ne 'data' -and $_.Name -ne '.ver' } | ForEach-Object {
+        $dst = Join-Path $serverDir $_.Name
+        if ($_.PSIsContainer) {
+            New-Item -ItemType Directory -Force -Path $dst | Out-Null
+            Copy-Item -Path (Join-Path $_.FullName '*') -Destination $dst -Recurse -Force
+        } else {
+            Copy-Item -Path $_.FullName -Destination $dst -Force
+        }
     }
+}
+function Stop-Server {
+    Stop-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+}
+function Start-Server { Start-ScheduledTask -TaskName 'PCWatch Server' }
+function Restart-Tray {
     if (Get-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue) {
         Stop-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 500
         Start-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
     }
 }
+# 看板真的打得開、版本也對才算數。health.js 不依賴 server.js，新版壞掉時也能跑
+function Test-Server([int]$sec, [string]$ver) {
+    $h = Join-Path $serverDir 'health.js'
+    if (-not $script:node -or -not (Test-Path $h)) { return @{ ok = $true; text = '（舊版沒有檢查功能，略過）' } }
+    $a = @("`"$h`"", "$sec"); if ($ver) { $a += $ver }
+    return Invoke-Node $script:node $a ($sec + 20) $serverDir
+}
+function Get-BackupVer { try { return ((Get-Content (Join-Path $backupDir '.ver') -TotalCount 1 -ErrorAction Stop) -join '').Trim() } catch { return '' } }
 
-# ---------- 還原上一版 ----------
+try { Set-Content -Path $lockFile -Value (Get-Date).ToString('s') -Encoding ASCII } catch {}
+$script:node = Get-NodeExe
+
+# ---------- 還原上一版（手動） ----------
 if ($Rollback) {
+    $code = 0
     try {
         if (-not (Test-Path (Join-Path $backupDir 'server.js'))) { throw '沒有可還原的備份（可能還沒更新過）' }
-        $bv = ''
-        try { $bv = ((Get-Content (Join-Path $backupDir '.ver') -TotalCount 1) -join '').Trim() } catch {}
+        $bv = Get-BackupVer
         Progress 'apply' 40 '還原上一版中…'
         Log "開始還原上一版$(if ($bv) { "（$bv）" })…"
-        $hasTask = $null -ne (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue)
-        if ($hasTask -and -not $NoRestart) { Stop-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
-        Get-ChildItem -Path $backupDir -Force | Where-Object { $_.Name -ne '.ver' } | ForEach-Object {
-            $dst = Join-Path $serverDir $_.Name
-            if ($_.PSIsContainer) {
-                New-Item -ItemType Directory -Force -Path $dst | Out-Null
-                Copy-Item -Path (Join-Path $_.FullName '*') -Destination $dst -Recurse -Force
-            } else {
-                Copy-Item -Path $_.FullName -Destination $dst -Force
-            }
+        $hasTask = (Test-ServerTask) -and -not $NoRestart
+        if ($hasTask) { Stop-Server }
+        Copy-Over $backupDir
+        if ($hasTask) {
+            Progress 'restart' 85 '重新啟動伺服器…'; Start-Server; Restart-Tray
+            $t = Test-Server 90 ''
+            if (-not $t.ok) { throw "已換回上一版，但看板還是打不開：$($t.text)" }
         }
-        if ($hasTask) { Progress 'restart' 85 '重新啟動伺服器…'; Restart-ServerAndTray }
         Progress 'done' 100 "已還原到上一版$(if ($bv) { "（$bv）" })" $true $bv
         Log "還原完成$(if ($bv) { "（$bv）" })。"
     } catch {
+        $code = 1
         Progress 'error' 0 "還原失敗：$($_.Exception.Message)" $false
         Log "還原失敗：$($_.Exception.Message)"
-        if (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue) { Start-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue }
-        exit 1
-    }
-    exit 0
+        if (Test-ServerTask) { Start-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue }
+    } finally { Remove-Item $lockFile -Force -ErrorAction SilentlyContinue }
+    exit $code
 }
 
 if (-not $ZipUrl) { $ZipUrl = "https://github.com/$Repo/archive/refs/heads/main.zip" }
@@ -79,6 +121,7 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $tmpZip = Join-Path $env:TEMP "pcwatch-update-$stamp.zip"
 $tmpDir = Join-Path $env:TEMP "pcwatch-update-$stamp"
 
+$exitCode = 0; $script:applied = $false; $script:badWhy = ''; $newVer = ''; $curVerNow = ''; $hasTask = $false
 try {
     Progress 'download' 10 '下載新版中…'
     Log "開始更新 PCWatch（來源：$ZipUrl）"
@@ -96,40 +139,48 @@ try {
     $newVer = ((Get-Content (Join-Path $srcServer 'agent-dist\version.txt') -TotalCount 1) -join '').Trim()
     Log "驗證通過，準備套用版本：$newVer"
 
-    # 套用前先備份目前版本（供「還原上一版」）
-    try {
-        $curVerNow = ''
-        $curVerFile = Join-Path $serverDir 'agent-dist\version.txt'
-        if (Test-Path $curVerFile) { $curVerNow = ((Get-Content $curVerFile -TotalCount 1) -join '').Trim() }
-        if (Test-Path $backupDir) { Remove-Item $backupDir -Recurse -Force -ErrorAction SilentlyContinue }
-        New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
-        Get-ChildItem -Path $serverDir -Force | Where-Object { $_.Name -ne 'data' } | ForEach-Object {
-            Copy-Item -Path $_.FullName -Destination (Join-Path $backupDir $_.Name) -Recurse -Force
-        }
-        Set-Content -Path (Join-Path $backupDir '.ver') -Value $curVerNow -Encoding ASCII
-        Log "已備份目前版本（$curVerNow）供還原"
-        Progress 'backup' 55 '已備份目前版本，準備套用…'
-    } catch { Log "備份目前版本失敗（仍繼續更新）：$($_.Exception.Message)" }
+    # 先在暫存資料夾用目前的設定試開一次，開不起來就不換（不會動到正在執行的伺服器）
+    if ($script:node -and (Select-String -Path (Join-Path $srcServer 'server.js') -Pattern "'--smoke'" -SimpleMatch -Quiet)) {
+        Progress 'extract' 45 '試開新版中…'
+        New-Item -ItemType Directory -Force -Path (Join-Path $srcServer 'data') | Out-Null
+        foreach ($n in @('config.json', 'state.json')) { if (Test-Path (Join-Path $dataDir $n)) { Copy-Item (Join-Path $dataDir $n) (Join-Path $srcServer 'data') -Force } }
+        $t = Invoke-Node $script:node @("`"$(Join-Path $srcServer 'server.js')`"", '--smoke') 40 $srcServer
+        Remove-Item (Join-Path $srcServer 'data') -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not $t.ok) { $script:badWhy = "試開失敗：$($t.text)"; throw "新版 $newVer 試開失敗，沒有套用：$($t.text)" }
+        Log '新版試開正常'
+    }
+
+    # 套用前先備份目前版本。備份沒成功就不更新，不然壞了回不來
+    $curVerNow = ''
+    $curVerFile = Join-Path $serverDir 'agent-dist\version.txt'
+    if (Test-Path $curVerFile) { $curVerNow = ((Get-Content $curVerFile -TotalCount 1) -join '').Trim() }
+    if (Test-Path $backupDir) { Remove-Item $backupDir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+    Get-ChildItem -Path $serverDir -Force | Where-Object { $_.Name -ne 'data' } | ForEach-Object {
+        Copy-Item -Path $_.FullName -Destination (Join-Path $backupDir $_.Name) -Recurse -Force
+    }
+    foreach ($n in @('server.js', 'agent-dist\agent.ps1', 'public\index.html')) {
+        if ((Get-FileHash (Join-Path $serverDir $n)).Hash -ne (Get-FileHash (Join-Path $backupDir $n)).Hash) { throw "備份目前版本失敗（$n），先不更新" }
+    }
+    Set-Content -Path (Join-Path $backupDir '.ver') -Value $curVerNow -Encoding ASCII
+    Log "已備份目前版本（$curVerNow）供還原"
+    Progress 'backup' 55 '已備份目前版本，準備套用…'
 
     Progress 'apply' 70 '暫停服務、套用新檔…'
-    # 若由排程啟動，先暫停伺服器避免檔案鎖定
-    $hasTask = $null -ne (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue)
-    if ($hasTask -and -not $NoRestart) {
-        Log '暫停 PCWatch Server 服務…'
-        Stop-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 2
-    }
+    $hasTask = (Test-ServerTask) -and -not $NoRestart
+    $script:applied = $true   # 從這裡開始出錯就要還原
+    if ($hasTask) { Log '暫停 PCWatch Server 服務…'; Stop-Server }
+    Copy-Over $srcServer   # 不會動到 data/（設定、紀錄、套件、憑證）
 
-    # 複製 server/*，嚴格保留 data/（設定、紀錄、套件、憑證）
-    Get-ChildItem -Path $srcServer -Force | Where-Object { $_.Name -ne 'data' } | ForEach-Object {
-        $dst = Join-Path $serverDir $_.Name
-        if ($_.PSIsContainer) {
-            New-Item -ItemType Directory -Force -Path $dst | Out-Null
-            Copy-Item -Path (Join-Path $_.FullName '*') -Destination $dst -Recurse -Force
-        } else {
-            Copy-Item -Path $_.FullName -Destination $dst -Force
-        }
+    if ($hasTask) {
+        Progress 'restart' 90 '重新啟動伺服器，確認看板打得開…'
+        Log '重新啟動 PCWatch Server 服務…'
+        Start-Server
+        $t = Test-Server 90 $newVer
+        if (-not $t.ok) { $script:badWhy = $t.text; throw "看板打不開：$($t.text)" }
+        Log "看板確認正常 $($t.text)"
     }
+    $script:applied = $false
 
     # 0.9.7～0.9.11 用過的 8788 埠已改走看板埠，把當時開的防火牆規則和 .bat 收掉
     Remove-NetFirewallRule -DisplayName 'PCWatch Reverse VNC' -ErrorAction SilentlyContinue
@@ -155,27 +206,33 @@ try {
         }
     }
 
-    if ($hasTask -and -not $NoRestart) {
-        Progress 'restart' 90 '重新啟動伺服器…'
-        Log '重新啟動 PCWatch Server 服務…'
-        Start-ScheduledTask -TaskName 'PCWatch Server'
-        # 一併重啟右下角托盤，否則它的版本號不會刷新（伺服器其實已更新）
-        if (Get-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue) {
-            Stop-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
-            Start-Sleep -Milliseconds 500
-            Start-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
-        }
-    }
+    if ($hasTask) { Restart-Tray }   # 托盤也要重開，版本號才會刷新
+    Remove-Item $badFile -Force -ErrorAction SilentlyContinue
     Progress 'done' 100 "更新完成，版本 $newVer" $true $newVer
-    Log "更新完成（版本：$newVer）。在線學生電腦會在幾分鐘內自動更新到最新版 agent。"
+    Log "更新完成（版本：$newVer）。學生端會先更新試用電腦，請到看板「安裝說明」查看。"
 } catch {
-    Progress 'error' 0 "更新失敗：$($_.Exception.Message)" $false
-    Log "更新失敗：$($_.Exception.Message)"
-    if (Get-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue) {
-        Start-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue
+    $msg = $_.Exception.Message
+    Log "更新失敗：$msg"
+    if ($script:badWhy) {   # 記住壞的版本，自動更新不會一直重試
+        try { @{ ver = $newVer; why = $script:badWhy; at = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) } | ConvertTo-Json -Compress | Set-Content -Path $badFile -Encoding UTF8 } catch {}
     }
-    exit 1
+    if ($script:applied) {
+        try {
+            Progress 'restart' 92 '新版有問題，自動還原上一版中…'
+            Log '自動還原上一版…'
+            if ($hasTask) { Stop-Server }
+            Copy-Over $backupDir
+            if ($hasTask) { Start-Server; Restart-Tray; $t = Test-Server 90 ''; if (-not $t.ok) { throw "看板還是打不開：$($t.text)" } }
+            $msg = "$msg。已自動還原到 $curVerNow，伺服器照常運作"
+            Log "已自動還原到 $curVerNow"
+        } catch { $msg = "$msg。自動還原也失敗：$($_.Exception.Message)"; Log "自動還原失敗：$($_.Exception.Message)" }
+    }
+    Progress 'error' 0 "更新失敗：$msg" $false
+    if (Test-ServerTask) { Start-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue }
+    $exitCode = 1
 } finally {
+    Remove-Item $lockFile -Force -ErrorAction SilentlyContinue
     Remove-Item -Path $tmpZip -Force -ErrorAction SilentlyContinue
     Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
 }
+exit $exitCode
