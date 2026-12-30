@@ -49,6 +49,24 @@
         }
     }
     & $try '啟動失敗的紀錄' { $e = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1026; StartTime = (Get-Date).AddDays(-2) } -MaxEvents 200 -ErrorAction Stop | Where-Object { $_.Message -match 'powershell' } | Select-Object -First 3 | ForEach-Object { "$($_.TimeCreated) $(($_.Message -replace '\s+', ' ').Substring(0, [math]::Min(300, $_.Message.Length / 2)))" }); if ($e.Count) { $e -join "`n" } else { '沒有' } }
+    & $try '上次開機' { $b = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime; "$($b.ToString('yyyy-MM-dd HH:mm'))，已開機 $([math]::Round(((Get-Date) - $b).TotalHours, 1)) 小時" }
+    # 0xC0000142：看是只有 PCWatch 這樣，還是這台所有背景工作都這樣
+    & $try '其他也以 0xC0000142 失敗的排程' { $f = @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskName -notlike 'PCWatch*' } | ForEach-Object { $i = $_ | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue; if ($i -and [int64]$i.LastTaskResult -in 3221225794, -1073741502) { "$($_.TaskName)（$($i.LastRunTime.ToString('MM-dd HH:mm'))）" } }); if ($f.Count) { "$($f.Count) 個：$(@($f | Select-Object -First 8) -join '、')" } else { '沒有' } }
+    & $try '背景程式最多的' { $p = @(Get-CimInstance Win32_Process -Filter 'SessionId=0'); "共 $($p.Count) 個：" + (@($p | Group-Object Name | Sort-Object Count -Descending | Select-Object -First 6 | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join '、') }
+    & $try '背景視窗記憶體設定' { [regex]::Match((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\SubSystems').Windows, 'SharedSection=[\d,]+').Value }
+    if ($admin) {
+        foreach ($c in @(@('cmd', "$env:SystemRoot\System32\cmd.exe", '/c exit 7'), @('PowerShell', 'powershell.exe', '-NoProfile -Command exit 7'), @('PowerShell 隱藏視窗', 'powershell.exe', '-NoProfile -WindowStyle Hidden -Command exit 7'))) {
+            & $try "用系統帳號測試 $($c[0])" {
+                $n = 'PCWatch Debug Test'
+                try {
+                    Register-ScheduledTask -TaskName $n -Force -ErrorAction Stop -Action (New-ScheduledTaskAction -Execute $c[1] -Argument $c[2]) -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) | Out-Null
+                    Start-ScheduledTask -TaskName $n -ErrorAction Stop
+                    for ($k = 0; $k -lt 12; $k++) { Start-Sleep -Seconds 1; if ([string](Get-ScheduledTask -TaskName $n).State -ne 'Running') { break } }
+                    $x = [int64](Get-ScheduledTaskInfo -TaskName $n).LastTaskResult; if ($x -eq 7) { '正常' } else { '失敗，結果 0x{0:X}' -f $x }
+                } finally { Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue }
+            }
+        }
+    }
     [void]$o.Add('--- agent.log 最後 40 行 ---')
     try { foreach ($l in @(Get-Content (Join-Path $dir 'agent.log') -Tail 40 -Encoding UTF8 -ErrorAction Stop)) { [void]$o.Add($l) } } catch { [void]$o.Add("讀不到（$($_.Exception.Message)）") }
     $txt = $o -join "`n"; if ($cfg -and $cfg.key) { $txt = $txt.Replace([string]$cfg.key, '（金鑰已遮住）') }
