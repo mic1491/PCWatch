@@ -50,33 +50,10 @@ function Get-MachineId {
     return ([BitConverter]::ToString($hash) -replace '-', '').Substring(0, 20).ToLower()
 }
 
-# ---------- 可更新的軟體：用 winget 列出有新版的程式（結果快取 20 小時，避免每次盤點都跑）----------
-$script:wingetCache = $null
-$script:wingetAt = [datetime]::MinValue
+# ---------- 可更新的軟體：由「維護」頁的檢查更新寫入，這裡只讀結果，不在主程式跑 winget ----------
 function Get-WingetUpgrades {
-    if ($script:wingetCache -and ((Get-Date) - $script:wingetAt).TotalHours -lt 20) { return $script:wingetCache }
-    $result = @{ count = $null; items = @() }   # count = $null 代表沒有 winget / 查不到
-    try {
-        if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { $script:wingetCache = $result; $script:wingetAt = Get-Date; return $result }
-        $raw = & winget upgrade --include-unknown --accept-source-agreements 2>$null | Out-String
-        $lines = $raw -split "`r?`n"
-        $sep = -1
-        for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^-{5,}') { $sep = $i; break } }
-        $items = @()
-        if ($sep -ge 0) {
-            for ($i = $sep + 1; $i -lt $lines.Count; $i++) {
-                $ln = $lines[$i]
-                if (-not $ln.Trim()) { break }                     # 空行＝資料結束
-                if ($ln -match '升級|upgrade|可用|available') { continue }  # 跳過結尾統計行
-                $cols = $ln -split '\s{2,}' | Where-Object { $_ -ne '' }
-                if ($cols.Count -ge 4) { $items += @{ n = $cols[0].Trim(); cur = $cols[-3].Trim(); avail = $cols[-2].Trim() } }
-            }
-        }
-        $result.items = @($items | Select-Object -First 40)
-        $result.count = $items.Count
-    } catch { }
-    $script:wingetCache = $result; $script:wingetAt = Get-Date
-    return $result
+    try { return (Get-Content -LiteralPath (Join-Path $Base 'maint\winget.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json) }
+    catch { return @{ count = $null; items = @() } }
 }
 
 # ---------- 硬體與系統盤點 ----------
@@ -93,8 +70,12 @@ function Get-Inventory {
         @{ d = $_.DeviceID; size = [math]::Round($_.Size / 1GB, 1); free = [math]::Round($_.FreeSpace / 1GB, 1) }
     })
     $nics = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | ForEach-Object {
-        $ips = @(Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress })
-        @{ name = $_.Name; desc = $_.InterfaceDescription; mac = $_.MacAddress; status = [string]$_.Status; speed = [string]$_.LinkSpeed; ip = ($ips -join ', ') }
+        $ia = @(Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue)
+        $ips = @($ia | ForEach-Object { $_.IPAddress })
+        $gw = [string](Get-NetRoute -InterfaceIndex $_.ifIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Select-Object -First 1).NextHop
+        $dns = @((Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses) -join ' '
+        $dhcp = ([string](Get-NetIPInterface -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).Dhcp -eq 'Enabled')
+        @{ name = $_.Name; desc = $_.InterfaceDescription; mac = $_.MacAddress; status = [string]$_.Status; speed = [string]$_.LinkSpeed; ip = ($ips -join ', '); prefix = [int]($ia | Select-Object -First 1).PrefixLength; gw = $gw; dns = $dns; dhcp = $dhcp }
     })
     $gpu = @(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name })
 
@@ -279,6 +260,50 @@ function Get-UsbChanges {
     } catch { return @() }
 }
 
+# ---------- 隨身碟使用紀錄（看板有打開才記）：從隨身碟執行的程式、打開過的檔案 ----------
+$script:usbOn = $false
+$script:usbKey = ''
+$script:usbLetters = @()
+$script:usbPids = @{}
+$script:usbSince = Get-Date
+$script:usbAt = [datetime]::MinValue
+function Get-UsbUse {
+    if (-not $script:usbOn -or -not $script:usbSeen -or -not $script:usbSeen.Count) { $script:usbKey = ''; $script:usbLetters = @(); return @() }
+    $out = @()
+    try {
+        $now = Get-Date
+        $key = (@($script:usbSeen.Keys) | Sort-Object) -join '|'
+        if ($key -ne $script:usbKey -or -not $script:usbLetters.Count) {
+            $script:usbLetters = @(Get-Disk -ErrorAction Stop | Where-Object { [string]$_.BusType -eq 'USB' } | Get-Partition -ErrorAction SilentlyContinue | Where-Object { [int][char]$_.DriveLetter -gt 64 } | ForEach-Object { "$($_.DriveLetter):\" })
+            if ($key -ne $script:usbKey) { $script:usbPids = @{}; $script:usbSince = $now }
+            $script:usbKey = $key
+        }
+        if (-not $script:usbLetters.Count) { return @() }
+        foreach ($p in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -gt 0 -and $_.Path })) {
+            if ($script:usbLetters -notcontains $p.Path.Substring(0, 3) -or $script:usbPids["$($p.Id)|$($p.Path)"]) { continue }
+            $script:usbPids["$($p.Id)|$($p.Path)"] = 1
+            $out += @{ t = 'run'; f = $p.Path }
+        }
+        if (($now - $script:usbAt).TotalSeconds -ge 10) {
+            $script:usbAt = $now
+            $sh = $null
+            foreach ($d in @(Get-ChildItem -Path "$env:SystemDrive\Users\*\AppData\Roaming\Microsoft\Windows\Recent" -Force -Directory -ErrorAction SilentlyContinue)) {
+                foreach ($l in @(Get-ChildItem -LiteralPath $d.FullName -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $script:usbSince -and $_.LastWriteTime -le $now })) {
+                    if (-not $sh) { $sh = New-Object -ComObject WScript.Shell }
+                    $t = [string]$sh.CreateShortcut($l.FullName).TargetPath
+                    if ($t.Length -gt 3 -and $script:usbLetters -contains $t.Substring(0, 3)) { $out += @{ t = 'open'; f = $t } }
+                }
+            }
+            $script:usbSince = $now
+        }
+        if ($out.Count) {
+            $who = ''; try { $who = [string](Get-CimInstance Win32_ComputerSystem).UserName } catch {}
+            foreach ($x in $out) { $x.u = $who }
+        }
+    } catch {}
+    return $out
+}
+
 # ---------- 派送：下載安裝檔或執行指令，背景跑，完成後回報結果 ----------
 $DeployDir = Join-Path $Base 'deploy'
 $script:jobs = @{}   # cid -> @{ proc; out; err; cid; name; started; timeout }
@@ -329,7 +354,7 @@ function Start-Deploy($c) {
                 default { throw "不支援的類型 $($a.ptype)" }
             }
         }
-        $script:jobs[$cid] = @{ proc = $proc; out = $outF; err = $errF; cid = $cid; name = $name; started = Get-Date; timeout = 900 }
+        $script:jobs[$cid] = @{ proc = $proc; out = $outF; err = $errF; cid = $cid; name = $name; started = Get-Date; timeout = 3600 }
         Write-Log "派送開始：$name (cid $cid, pid $($proc.Id))"
     } catch {
         return @{ cid = $cid; ok = $false; msg = "派送失敗：$($_.Exception.Message)" }
@@ -348,7 +373,7 @@ function Collect-Deploys {
                 # 教室傳檔案：結果寫在 .res
                 $rr = $null
                 try { $rr = Get-Content -LiteralPath $j.res -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json } catch {}
-                if ($rr) { $done += @{ cid = $cid; ok = [bool]$rr.ok; msg = [string]$rr.msg } } else { $done += @{ cid = $cid; ok = $false; msg = '下載程式中途結束，請重送' } }
+                if ($rr) { $done += @{ cid = $cid; ok = [bool]$rr.ok; msg = [string]$rr.msg; data = [string]$rr.data } } else { $done += @{ cid = $cid; ok = $false; msg = '執行到一半中斷了，請重送' } }
             }
             else {
                 # 先等它真正結束，否則 -PassThru 不 -Wait 時 ExitCode 可能讀到空值（會誤判失敗）
@@ -811,6 +836,15 @@ function Start-ClassFiles($c) {
     $script:jobs[$c.cid] = @{ proc = $proc; out = ''; err = ''; res = (Join-Path $DeployDir "$($c.cid).res"); cid = $c.cid; name = [string]$c.args.label; started = Get-Date; timeout = 3500 }
 }
 
+# 維護工作：參數由伺服器給 JSON 字串，原樣寫進檔案，讓另一個程序去跑
+function Start-Maint($c) {
+    New-Item -ItemType Directory -Force -Path $DeployDir | Out-Null
+    $jobF = Join-Path $DeployDir "$($c.cid).job"
+    Set-Content -LiteralPath $jobF -Value ([string]$c.args.json) -Encoding UTF8
+    $proc = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Base\agent.ps1`"", '-Job', "`"$jobF`"" -WindowStyle Hidden -PassThru
+    $script:jobs[$c.cid] = @{ proc = $proc; out = ''; err = ''; res = (Join-Path $DeployDir "$($c.cid).res"); cid = $c.cid; name = [string]$c.args.label; started = Get-Date; timeout = [math]::Max(60, [int]$c.args.timeout) }
+}
+
 function Get-ClassFile([string]$fid, [string]$dest, [string]$sha) {
     $until = (Get-Date).AddMinutes(50)
     while ($true) {
@@ -974,7 +1008,17 @@ function Invoke-Command2($c) {
 # ---------- 單次工作（由主程式另外開的程序） ----------
 if ($Job) {
     $jj = Get-Content -LiteralPath $Job -Raw -Encoding UTF8 | ConvertFrom-Json
-    Invoke-ClassFiles $jj | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $DeployDir "$($jj.cid).res") -Encoding UTF8
+    if ($jj.op) {
+        # 維護功能較少用，需要時才向伺服器拿，也就永遠是最新版
+        try {
+            $mf = Join-Path $Base 'maint.ps1'
+            Invoke-WebRequest -Uri "$Server/api/agent/file?name=maint.ps1" -Headers @{ 'X-Agent-Key' = $Key } -OutFile $mf -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+            . $mf
+            $rs = Invoke-Maint $jj
+        } catch { $rs = @{ ok = $false; msg = "無法載入維護功能：$($_.Exception.Message)" } }
+    } else { $rs = Invoke-ClassFiles $jj }
+    $rd = if ($rs.data) { $rs.data | ConvertTo-Json -Depth 6 -Compress } else { '' }
+    @{ ok = [bool]$rs.ok; msg = [string]$rs.msg; data = $rd } | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $DeployDir "$($jj.cid).res") -Encoding UTF8
     exit 0
 }
 
@@ -994,6 +1038,7 @@ $results = New-Object System.Collections.ArrayList
 $hits = New-Object System.Collections.ArrayList
 $helps = New-Object System.Collections.ArrayList
 $events = New-Object System.Collections.ArrayList
+$usbUse = New-Object System.Collections.ArrayList
 $reported = @{}
 $prev = Get-NetTotals
 $fails = 0
@@ -1035,6 +1080,7 @@ while ($true) {
 
     # USB 隨身碟插入
     foreach ($u in @(Get-UsbChanges)) { [void]$events.Add(@{ kind = 'usb'; model = $u.model }) }
+    foreach ($u in @(Get-UsbUse)) { [void]$usbUse.Add($u) }
 
     Clear-VncRelays
     if (($now - $lastUvnc).TotalSeconds -ge 20) { Ensure-UvncService; $lastUvnc = $now }
@@ -1052,6 +1098,7 @@ while ($true) {
     if ($helps.Count) { $body.helps = @($helps) }
     Watch-Tray $events
     if ($events.Count) { $body.events = @($events) }
+    if ($usbUse.Count) { $body.usbUse = @($usbUse) }
 
     try {
         $json = $body | ConvertTo-Json -Depth 6 -Compress
@@ -1063,7 +1110,8 @@ while ($true) {
         if ($body.inv) { $lastInv = $now; $script:needInv = $false }
         if ($body.stat) { $lastStat = $now }
         if ($body.procs) { $lastProcs = $now }
-        $results.Clear(); $hits.Clear(); $helps.Clear(); $events.Clear()
+        $results.Clear(); $hits.Clear(); $helps.Clear(); $events.Clear(); $usbUse.Clear()
+        $script:usbOn = [bool]$resp.usb
         Write-TrayStatus $true
         if ($fails -gt 0) { Write-Log '重新連上伺服器' }
         $fails = 0
@@ -1078,6 +1126,9 @@ while ($true) {
         foreach ($c in @($resp.cmds)) {
             if (-not ($c -and $c.cid)) { continue }
             if ($c.type -eq 'deploy') { $r = Start-Deploy $c; if ($r) { [void]$results.Add($r) } }
+            elseif ($c.type -eq 'maint') {
+                try { Start-Maint $c } catch { [void]$results.Add(@{ cid = $c.cid; ok = $false; msg = "無法開始：$($_.Exception.Message)" }) }
+            }
             elseif ($c.type -eq 'classfile') {
                 try { Start-ClassFiles $c } catch { [void]$results.Add(@{ cid = $c.cid; ok = $false; msg = "無法開始下載：$($_.Exception.Message)" }) }
             }
@@ -1090,6 +1141,7 @@ while ($true) {
         if ($hits.Count -gt 100) { $hits.Clear() }
         if ($helps.Count -gt 10) { $helps.Clear() }
         if ($events.Count -gt 20) { $events.Clear() }
+        if ($usbUse.Count -gt 500) { $usbUse.Clear() }
         Write-TrayStatus $false
         Start-Sleep -Seconds ([math]::Min(30, 5 * $fails))
     }

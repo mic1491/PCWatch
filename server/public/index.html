@@ -118,6 +118,21 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .group-h::before{content:"";width:5px;height:18px;border-radius:3px;background:linear-gradient(#6067ee,#4f46e5)}
 .ipl{display:block;font-variant-numeric:tabular-nums}
 .ipl i{display:inline-block;font-style:normal;font-size:10.5px;font-weight:700;color:var(--brand2);background:var(--brandsoft);border-radius:5px;padding:0 5px;margin-right:6px;line-height:16px}
+.mtabs{margin-bottom:14px}
+.mform{display:grid;gap:14px;margin:16px 0}.mform[hidden]{display:none}
+.mform label,.mgrid label{display:block;font-weight:600}
+.mform label .muted{display:block;font-weight:400;font-size:13px;margin:2px 0 4px}
+.mform input[type=text],.mform textarea,.mgrid input,.mgrid select{width:100%;margin-top:4px;font-weight:400}
+#v-maint textarea{width:100%;border:1px solid #dde3ef;border-radius:var(--r2);padding:8px 13px;font:inherit;font-weight:400;color:var(--ink);background:#fff;resize:vertical}
+#v-maint input[type=number]{border:1px solid #dde3ef;border-radius:var(--r2);padding:7px 10px;font:inherit}
+.mlab{font-weight:600;margin:12px 0 6px}
+.mchecks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px 16px;margin:8px 0}
+.mchecks label,.mform .mline,.mline{display:flex;align-items:center;gap:7px;font-weight:400}
+.mact{margin:14px 0}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin:12px 0}
+.mend{display:flex;gap:8px;align-items:flex-end}
+.btnlike{display:inline-block;border:1px solid var(--line);border-radius:10px;padding:7px 14px;font-weight:600;text-decoration:none;color:var(--brand);background:#fff}
+.mtbl{overflow-x:auto}.mtbl .tag,.mtbl .mini{white-space:nowrap}.mtbl input[type=text]{width:150px;padding:5px 9px}
 .clsrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .clspcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;max-height:190px;overflow-y:auto}
 .clspcs button{padding:4px 11px;font-size:13px;border-radius:9px;font-weight:600}
@@ -308,6 +323,7 @@ dl{grid-template-columns:92px 1fr}
     <button data-view="alerts"><span class="ni">🔔</span>警示<span class="badge" id="abadge" hidden></span></button>
     <div class="grp">管理</div>
     <button data-view="class"><span class="ni">🏫</span>教室</button>
+    <button data-view="maint"><span class="ni">🧰</span>維護</button>
     <button data-view="bl"><span class="ni">🚫</span>程式黑名單</button>
     <button data-view="auto"><span class="ni">⚙️</span>自動化</button>
     <button data-view="deploy"><span class="ni">📦</span>派送</button>
@@ -371,7 +387,7 @@ dl{grid-template-columns:92px 1fr}
     </div>
   </section>
   <section id="v-class" hidden>
-    <div class="panel">
+    <div class="panel" id="pickPanel">
       <h3>選電腦</h3>
       <div id="clsGroups" class="clsrow"></div>
       <div id="clsPcs" class="clspcs"></div>
@@ -402,7 +418,91 @@ dl{grid-template-columns:92px 1fr}
         <p class="muted" style="margin-bottom:0">會直接關掉，沒存檔的內容會不見。</p>
       </div>
     </div>
-    <div class="panel"><h3>結果</h3><div id="clsJobs"></div></div>
+    <div class="panel" id="jobPanel"><h3>結果</h3><div id="clsJobs"></div></div>
+  </section>
+  <section id="v-maint" hidden>
+    <div class="clsrow mtabs" id="mTabs"><button class="chip on" data-mt="prof">標準設定</button><button class="chip" data-mt="desk">桌面</button><button class="chip" data-mt="clean">清潔</button><button class="chip" data-mt="upd">更新</button><button class="chip" data-mt="vul">弱點</button><button class="chip" data-mt="net">名稱與 IP</button><button class="chip" data-mt="office">Office</button><button class="chip" data-mt="usb">隨身碟紀錄</button></div>
+    <div class="panel" data-mp="prof">
+      <h3>標準設定</h3>
+      <p class="muted">一份設定套用到整間教室。套用前會記下每台原本的值，可以還原。</p>
+      <div class="clsrow"><select id="mpSel" aria-label="選擇標準設定"></select><button id="mpNew">新增一份</button><button class="danger" id="mpDel">刪除這份</button></div>
+      <div id="mpForm" class="mform">
+        <label>名稱<input type="text" id="mpName"></label>
+        <div class="mchecks"><label><input type="checkbox" id="mpNoSleep"> 插電時不睡眠、不關螢幕</label><label><input type="checkbox" id="mpFast"> 關閉快速啟動（關機會真的關乾淨）</label><label><input type="checkbox" id="mpAds"> 關閉 Windows 廣告與建議</label></div>
+        <label>不要開機自動啟動的程式<span class="muted">一行一個，可用 *，例：OneDrive</span><textarea id="mpStartup" rows="3"></textarea></label>
+        <div id="mpFound" class="clsrow"></div>
+        <label>桌面該有的捷徑<span class="muted">一行一個，寫「名稱=軟體或網址」，例：學校網站=https://…、Word=winword</span><textarea id="mpIcons" rows="4"></textarea></label>
+        <label>瀏覽器首頁<span class="muted">只對加入網域的電腦有效；其他電腦請用上面的桌面捷徑</span><input type="text" id="mpHome" placeholder="https://"></label>
+        <div><div class="mlab">桌布</div><div class="clsrow"><span id="mpWall" class="muted">不更換</span><button id="mpWallPick">選圖片</button><button id="mpWallNo">不更換</button></div><input type="file" id="mpWallFile" accept=".jpg,.jpeg,.png,.bmp" hidden></div>
+        <label class="mline"><input type="checkbox" id="mpAuto"> 每次開機或登入時自動檢查，被改掉就改回來</label>
+        <div class="clsrow"><button class="pri" id="mpSave">儲存</button></div>
+      </div>
+      <div class="clsrow mact"><button class="pri" id="mpApply">套用到選取的電腦</button><button id="mpCheck">只檢查</button><button id="mpUndo">還原成原本的設定</button></div>
+      <div id="mpState"></div>
+    </div>
+    <div class="panel" data-mp="desk" hidden>
+      <h3>桌面有哪些東西</h3>
+      <div class="clsrow"><button class="pri" id="mdList">查看選取電腦的桌面</button><button id="mdTidy">整理桌面</button></div>
+      <label class="mform" style="display:block">整理時要留下的項目<span class="muted">一行一個，可用 *。標準設定裡的捷徑和「老師派送」一定會留</span><textarea id="mdKeep" rows="3"></textarea></label>
+      <p class="muted">整理是把多出來的東西移到桌面上的「桌面整理」資料夾，不會刪除。</p>
+      <div id="mdOut"></div>
+    </div>
+    <div class="panel" data-mp="clean" hidden>
+      <h3>清潔</h3>
+      <div class="mchecks" id="mcOpts">
+        <label><input type="checkbox" data-c="temp"> 暫存檔（超過 7 天）</label><label><input type="checkbox" data-c="wu"> Windows 更新的下載暫存（超過 7 天）</label><label><input type="checkbox" data-c="thumbs"> 縮圖快取</label><label><input type="checkbox" data-c="wer"> 錯誤報告（超過 7 天）</label>
+      </div>
+      <div class="mlab">會刪到使用者的東西，需要才勾</div>
+      <div class="mchecks" id="mcOpts2"><label><input type="checkbox" data-c="browser"> 瀏覽器快取（不影響密碼和書籤）</label><label><input type="checkbox" data-c="recycle"> 資源回收筒</label><label><input type="checkbox" data-c="class"> 「老師派送」裡的舊檔案</label><label><input type="checkbox" data-c="downloads"> 下載資料夾裡的舊檔案</label></div>
+      <div class="clsrow"><span>舊檔案是指超過</span><input type="number" id="mcDays" min="1" max="365" style="width:80px"><span>天；使用者閒置不到</span><input type="number" id="mcIdle" min="0" max="240" style="width:80px"><span>分鐘就跳過</span></div>
+      <div class="clsrow mact"><button class="pri" id="mcDry">先試算</button><button class="danger" id="mcRun">開始清潔</button><button id="mcSave">存成排程用的設定</button></div>
+      <p class="muted">要定期執行：先按「存成排程用的設定」，再到「自動化」新增排程，動作選「清潔」。</p>
+      <div id="mcOut"></div>
+    </div>
+    <div class="panel" data-mp="upd" hidden>
+      <h3>更新</h3>
+      <div class="clsrow"><button class="pri" id="muSw">檢查軟體更新</button><button class="pri" id="muWu">檢查 Windows 更新</button><button id="muBoot" hidden></button></div>
+      <p class="muted">檢查和安裝都分批進行。更新由各台自己從網路下載。</p>
+      <div id="muOut"></div>
+    </div>
+    <div class="panel" data-mp="vul" hidden>
+      <h3>弱點</h3>
+      <div class="clsrow"><button class="pri" id="mvScan">重新檢查所選電腦</button><button id="mvKev">更新漏洞清單</button><span class="muted" id="mvInfo"></span></div>
+      <p class="muted">比對版本、更新和安全設定，由重到輕排列。不會攻擊或測試電腦，所以找不到的不代表沒有問題。</p>
+      <div id="mvOut"></div>
+    </div>
+    <div class="panel" data-mp="net" hidden>
+      <h3>IP 清單</h3>
+      <div class="clsrow"><a class="btnlike" href="/api/maint/ip.csv" download>匯出 IP 與 MAC</a><button id="mnImp">匯入</button><input type="file" id="mnFile" accept=".csv,.txt" hidden><span class="muted" id="mnRoster"></span></div>
+      <p class="muted">用 Excel 改好後存成 CSV 再匯入，會用 MAC 對電腦。名稱和 IP 會先填進下面的表，確認後才真的更改。</p>
+      <div id="mnImpOut"></div>
+      <h3 style="margin-top:22px">更改電腦名稱與 IP</h3>
+      <div class="mgrid"><label>名稱從<input type="text" id="mnName0" placeholder="例：PC-01"></label><label>IP 從<input type="text" id="mnIp0" placeholder="例：192.168.1.101"></label><div class="mend"><button id="mnFill">依序填入</button><button id="mnClear">清空</button></div></div>
+      <div class="mgrid"><label>子網路遮罩<input type="text" id="mnMask" placeholder="255.255.255.0"></label><label>閘道<input type="text" id="mnGw"></label><label>DNS<input type="text" id="mnDns" placeholder="可填兩個，用空白隔開"></label></div>
+      <label class="mline"><input type="checkbox" id="mnDhcp"> 選取的電腦都改成自動取得 IP</label>
+      <div id="mnRows"></div>
+      <div class="clsrow mact"><button class="pri" id="mnGo">送出更改</button></div>
+      <p class="muted">留空的就不更改。IP 改完連不到伺服器時，會自動改回原本的。名稱要重新開機才生效。</p>
+    </div>
+    <div class="panel" data-mp="office" hidden>
+      <h3>Office 移除與安裝</h3>
+      <div class="clsrow"><span id="moOdt" class="muted"></span><button id="moUp">上傳部署工具</button><input type="file" id="moFile" accept=".exe" hidden></div>
+      <p class="muted">只要上傳一次。到<a href="https://www.microsoft.com/en-us/download/details.aspx?id=49117" target="_blank" rel="noopener">微軟的 Office 部署工具頁面</a>下載，直接上傳下載到的 .exe。</p>
+      <div class="mchecks"><label><input type="checkbox" id="moRemove"> 先移除現有的 Office</label><label><input type="checkbox" id="moInstall" checked> 安裝新的 Office</label></div>
+      <div id="moSet"><div class="mgrid"><label>版本<select id="moProd"></select></label><label>位元<select id="moBits"><option value="64">64 位元</option><option value="32">32 位元</option></select></label><label>安裝來源（選填）<input type="text" id="moSrc" placeholder="留空＝從微軟下載"></label></div>
+      <div class="mlab">不要安裝</div><div class="mchecks" id="moEx"></div>
+      <details><summary class="muted">改用自己的設定檔（configuration.xml）</summary><textarea id="moXml" rows="6" placeholder="&lt;Configuration&gt;…"></textarea></details></div>
+      <div class="clsrow mact"><button class="danger" id="moGo">開始</button></div>
+      <p class="muted">會強制關閉正在使用的 Office，沒存檔的內容會不見。移除時會連 Project、Visio 一起移除。授權啟用沿用學校原本的方式，這裡不處理。請先拿一台試。</p>
+    </div>
+    <div class="panel" data-mp="usb" hidden>
+      <h3>隨身碟使用紀錄</h3>
+      <p>記錄從隨身碟執行的程式，和從隨身碟打開過的檔案名稱。不記錄檔案內容，也抓不到單純的複製。</p>
+      <p class="muted">這會記下學生的使用行為，開啟前請先取得學校同意並告知學生。</p>
+      <div class="clsrow"><label class="mline"><input type="checkbox" id="mbOn"> 開啟紀錄（所有電腦）</label><span>保留</span><input type="number" id="mbDays" min="1" max="365" style="width:80px"><span>天</span><button class="pri" id="mbSave">儲存</button></div>
+      <div class="clsrow mact"><a class="btnlike" href="/api/maint/usb.csv" download>匯出</a><button class="danger" id="mbClear">清空紀錄</button></div>
+      <div id="mbOut"></div>
+    </div>
   </section>
   <section id="v-deploy" hidden>
     <div class="panel" style="border-color:#f0c4c4;background:#fdf7f7">
@@ -557,13 +657,14 @@ let view = 'pcs';
 $$('nav button').forEach((b) => (b.onclick = () => {
   view = b.dataset.view;
   $$('nav button').forEach((x) => x.classList.toggle('on', x === b));
-  for (const v of ['pcs', 'wall', 'alerts', 'class', 'bl', 'auto', 'deploy', 'stats', 'setup']) $('#v-' + v).hidden = v !== view;
+  for (const v of ['pcs', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'setup']) $('#v-' + v).hidden = v !== view;
   if (view === 'alerts') loadAlerts();
   if (view === 'bl') loadBl();
   if (view === 'setup') loadSetup();
   if (view === 'wall') renderWall();
   if (view === 'deploy') loadDeploy();
-  if (view === 'class') loadClass();
+  if (view === 'class' || view === 'maint') { $('#v-' + view).prepend($('#pickPanel')); $('#v-' + view).append($('#jobPanel')); clsJobs = []; renderClsJobs(); loadClass(); }
+  if (view === 'maint') loadMaint();
   if (view === 'auto') loadAuto();
   if (view === 'stats') loadStats();
 }));
@@ -582,7 +683,7 @@ async function refresh() {
     renderGrid();
     if (view === 'alerts') loadAlerts();
     if (view === 'wall') renderWall();
-    if (view === 'class') renderClsPcs();
+    if (view === 'class' || view === 'maint') renderClsPcs();
   } catch (e) {}
 }
 function renderGroups() {
@@ -814,7 +915,7 @@ function renderInfo(d, s, m, inv, st) {
   let wuDays = null;
   if (sec.lastUpdate) { const d = Math.round((Date.now() - new Date(sec.lastUpdate).getTime()) / 86400000); if (!isNaN(d)) wuDays = d; }
   const wuHtml = sec.lastUpdate ? `${esc(sec.lastUpdate)}${wuDays != null ? ` <span class="tag ${wuDays > 60 ? 'fail' : wuDays > 30 ? 'warn' : 'ok'}">${wuDays} 天前</span>` : ''}` : '—';
-  const wgHtml = wg.count == null ? '<span class="muted">—（這台沒有 winget 或查不到）</span>'
+  const wgHtml = wg.count == null ? '<span class="muted">還沒檢查，到「維護」的「更新」按一下檢查</span>'
     : wg.count === 0 ? '<span class="tag ok">都是最新</span>'
     : `<span class="tag warn">${wg.count} 個可更新</span>${(wg.items && wg.items.length) ? `<details style="margin-top:4px"><summary>看清單</summary>${wg.items.map((x) => `${esc(x.n)} <span class="muted">${esc(x.cur)} → ${esc(x.avail)}</span>`).join('<br>')}</details>` : ''}`;
   $('#t-info').innerHTML = `
@@ -1041,7 +1142,7 @@ function schRow(s = { name: '', enabled: true, days: [1, 2, 3, 4, 5], time: '17:
     <label><input type="checkbox" class="sEn" ${s.enabled !== false ? 'checked' : ''}> 啟用</label>
     <input type="text" class="sName" placeholder="名稱，例：放學鎖機" value="${esc(s.name)}" style="width:150px">
     <input type="time" class="sTime" value="${esc(s.time)}">
-    <select class="sAct">${['lock:鎖定', 'shutdown:關機', 'restart:重新開機', 'message:傳訊息', 'screenshot:截圖'].map((o) => { const [v, t] = o.split(':'); return `<option value="${v}" ${s.action === v ? 'selected' : ''}>${t}</option>`; }).join('')}</select>
+    <select class="sAct">${['lock:鎖定', 'shutdown:關機', 'restart:重新開機', 'message:傳訊息', 'screenshot:截圖', 'clean:清潔', 'scan:檢查更新'].map((o) => { const [v, t] = o.split(':'); return `<option value="${v}" ${s.action === v ? 'selected' : ''}>${t}</option>`; }).join('')}</select>
     <select class="sTarget">${targetOptionsHtml(s.target)}</select>
     <button class="sDel danger">刪除</button>
   </div>
@@ -1134,9 +1235,9 @@ function renderClsPcs() {
 $('#clsGroups').onclick = (e) => {
   if (e.target.id === 'clsNone') clsSel.clear();
   else { const b = e.target.closest('[data-cg]'); if (!b) return; clsSel = new Set(machines.filter((m) => (b.dataset.all ? m.online : m.group === b.dataset.cg)).map((m) => m.id)); }
-  renderClsPcs();
+  renderClsPcs(); mPicked(); if (view === 'maint' && mTab === 'desk') mDesk();
 };
-$('#clsPcs').onclick = (e) => { const b = e.target.closest('[data-cp]'); if (!b) return; const id = b.dataset.cp; clsSel.has(id) ? clsSel.delete(id) : clsSel.add(id); renderClsPcs(); };
+$('#clsPcs').onclick = (e) => { const b = e.target.closest('[data-cp]'); if (!b) return; const id = b.dataset.cp; clsSel.has(id) ? clsSel.delete(id) : clsSel.add(id); renderClsPcs(); mPicked(); if (view === 'maint' && mTab === 'desk') mDesk(); };
 function clsAdd(list) {
   let big = 0;
   for (const f of list) {
@@ -1226,11 +1327,11 @@ function renderClsScan() { const q = $('#clsScanQ').value.trim().toLowerCase(); 
 $('#clsScanQ').oninput = renderClsScan;
 $('#clsScanList').onclick = (e) => { const b = e.target.closest('[data-cs]'); if (!b) return; $('#clsTarget').value = clsScanItems[+b.dataset.cs].target; $('#clsScanBox').hidden = true; };
 function renderClsJobs() {
-  const KN = { files: '📄 傳檔案', open: '🚀 打開', close: '✖ 關閉' };
+  const KN = { files: '📄 傳檔案', open: '🚀 打開', close: '✖ 關閉' }, kn = (j) => KN[j.kind] || esc(j.kname);
   $('#clsJobs').innerHTML = clsJobs.map((j) => {
     const T = j.targets, n = (f) => T.filter(f).length, ok = n((t) => t.st === 'ok'), bad = T.filter((t) => t.st === 'fail' || t.st === 'offline'), run = T.length - ok - bad.length;
     const why = new Map(); for (const t of bad) { if (!why.has(t.msg)) why.set(t.msg, []); why.get(t.msg).push(t.name); }
-    return `<div class="clsjob"><div class="hd"><span class="muted">${new Date(j.at).toDateString() === new Date().toDateString() ? '' : new Date(j.at).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' }) + ' '}${new Date(j.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}</span><span>${KN[j.kind] || ''}</span><b>${esc(j.title)}</b>${j.size ? `<span class="muted">${fmtSize(j.size)}</span>` : ''}<span style="flex:1"></span>
+    return `<div class="clsjob"><div class="hd"><span class="muted">${new Date(j.at).toDateString() === new Date().toDateString() ? '' : new Date(j.at).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' }) + ' '}${new Date(j.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}</span><span>${kn(j)}</span><b>${esc(j.title)}</b>${j.size ? `<span class="muted">${fmtSize(j.size)}</span>` : ''}<span style="flex:1"></span>
       ${bad.length ? `<button class="mini" data-cr="${j.jid}">重送沒成功的 ${bad.length} 台</button>` : ''}${run ? '' : `<button class="mini" data-cd="${j.jid}">刪除</button>`}</div>
       <div class="clspb"><i style="width:${ok / T.length * 100}%;background:var(--ok)"></i><i style="width:${bad.length / T.length * 100}%;background:var(--bad)"></i></div>
       <div><b style="color:#15803d">成功 ${ok}</b>${bad.length ? `　<b style="color:#dc2626">沒成功 ${bad.length}</b>` : ''}${run ? `　<span class="muted">進行中 ${run}</span>` : ''}</div>
@@ -1249,10 +1350,207 @@ $('#clsJobs').onclick = async (e) => {
 async function loadClass() {
   clearTimeout(clsTimer); renderClsPcs();
   try {
-    const j = await api('/api/class'); clsJobs = j.jobs; clsApps = j.apps; clsMax = j.maxFile; renderClsApps(); renderClsJobs();
+    const pg = view === 'maint' ? 'maint' : 'class', j = await api('/api/class?page=' + pg); if (pg !== view) return; clsJobs = j.jobs; clsApps = j.apps; clsMax = j.maxFile; renderClsApps(); renderClsJobs(); if (pg === 'maint') mAfterJobs();
   } catch {}
-  if (view === 'class') clsTimer = setTimeout(loadClass, clsJobs.some((j) => j.targets.some((t) => t.st === 'queued' || t.st === 'sent')) ? 1500 : 8000);
+  if (view === 'class' || view === 'maint') clsTimer = setTimeout(loadClass, clsJobs.some((j) => j.targets.some((t) => ['wait', 'queued', 'sent'].includes(t.st))) ? 1500 : 8000);
 }
+// ---------- 維護 ----------
+let M = null, mTab = 'prof', mProf = null, mWall = null, mDirty = false, mSeen = '', mNet = {}, mVals = {}, mUpPick = new Set();
+const lines = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
+const mName = (id) => { const m = machines.find((x) => x.id === id); return m ? pcName(m) : '（已刪除）'; };
+const agoT = (t) => (t ? new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const mSel = () => machines.filter((m) => clsSel.has(m.id));
+async function loadMaint() { try { M = await api('/api/maint'); } catch { return; } if (!mDirty) mFillProf(); mRender(); }
+// 有工作做完就重抓結果
+function mAfterJobs() { const k = clsJobs.map((j) => j.jid + j.targets.filter((t) => ['ok', 'fail'].includes(t.st)).length).join(); if (k !== mSeen) { mSeen = k; loadMaint(); if (mTab === 'desk') mDesk(); if (mTab === 'vul') mVul(); } }
+async function mRun(op, extra = {}, ask) {
+  if (clsNeedSel()) return false;
+  if (ask && !confirm(ask)) return false;
+  try { await api('/api/maint/run', { op, ids: [...clsSel], ...extra }); toast('已送出，結果在下面'); await loadClass(); return true; } catch (e) { toast('失敗：' + e.message); return false; }
+}
+function mUpload(file, q, prog) {
+  return new Promise((ok, no) => {
+    const x = new XMLHttpRequest(); x.open('POST', '/api/maint/upload?' + q + 'rel=' + encodeURIComponent(file.name));
+    x.upload.onprogress = (e) => prog && prog(Math.round(e.loaded / e.total * 100)); x.onerror = () => no(new Error('連線中斷'));
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} x.status === 200 ? ok(j) : no(new Error(j.error || '上傳失敗')); }; x.send(file);
+  });
+}
+$('#mTabs').onclick = (e) => { const b = e.target.closest('[data-mt]'); if (!b) return; mTab = b.dataset.mt; $$('#mTabs button').forEach((x) => x.classList.toggle('on', x === b)); $$('[data-mp]').forEach((x) => (x.hidden = x.dataset.mp !== mTab)); mRender(); if (mTab === 'desk') mDesk(); if (mTab === 'net') mNetLoad(); if (mTab === 'usb') mUsb(); if (mTab === 'vul') mVul(); };
+function mRender() { if (!M) return; ({ prof: mProfState, clean: mCleanOut, upd: mUpd, net: mNetRows, office: mOffice, usb: () => {}, desk: () => {}, vul: mVulDraw })[mTab](); }
+function mPicked() { if (view === 'maint' && M) mRender(); }
+// 標準設定
+function mFillProf() {
+  const ps = M.profiles; if (!ps.some((p) => p.id === mProf)) mProf = ps[0] ? ps[0].id : '';
+  $('#mpSel').innerHTML = ps.length ? ps.map((p) => `<option value="${esc(p.id)}" ${p.id === mProf ? 'selected' : ''}>${esc(p.name)}</option>`).join('') : '<option value="">（還沒有，填好下面按儲存）</option>';
+  const p = ps.find((x) => x.id === mProf) || { name: '電腦教室標準', set: { noSleep: true, fastBoot: true, ads: true, startup: [], icons: [] } }, s = p.set;
+  $('#mpName').value = p.name; $('#mpNoSleep').checked = !!s.noSleep; $('#mpFast').checked = !!s.fastBoot; $('#mpAds').checked = !!s.ads; $('#mpAuto').checked = !!p.auto; $('#mpHome').value = s.home || '';
+  $('#mpStartup').value = (s.startup || []).join('\n'); $('#mpIcons').value = (s.icons || []).map((i) => i.name + '=' + i.target).join('\n'); mWall = s.wallpaper || null; mWallShow();
+  mDirty = false;
+}
+const mWallShow = () => { $('#mpWall').textContent = mWall ? mWall.name : '不更換'; };
+$('#mpForm').addEventListener('input', () => { mDirty = true; });
+$('#mpSel').onchange = (e) => { if (mDirty && !confirm('剛才改的還沒儲存，要放棄嗎？')) { e.target.value = mProf; return; } mProf = e.target.value; mFillProf(); mProfState(); };
+$('#mpNew').onclick = async () => { const n = prompt('新的標準設定叫什麼名字？', '電腦教室標準'); if (!n || !n.trim()) return; try { mProf = (await api('/api/maint/profile', { profile: { name: n, set: { noSleep: true, fastBoot: true, ads: true } } })).id; mDirty = false; loadMaint(); } catch (e) { toast('失敗：' + e.message); } };
+$('#mpDel').onclick = async () => { const p = M.profiles.find((x) => x.id === mProf); if (!p || !confirm(`刪除「${p.name}」？`)) return; try { await api('/api/maint/profile-del', { id: mProf }); mDirty = false; loadMaint(); } catch (e) { toast('失敗：' + e.message); } };
+$('#mpWallPick').onclick = () => $('#mpWallFile').click();
+$('#mpWallNo').onclick = () => { mWall = null; mDirty = true; mWallShow(); };
+$('#mpWallFile').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { $('#mpWall').textContent = '上傳中…'; const r = await mUpload(f, ''); mWall = { fid: r.fid, name: r.name }; mDirty = true; } catch (err) { toast('失敗：' + err.message); } mWallShow(); };
+async function mSaveProf() {
+  const icons = lines($('#mpIcons').value).map((l) => { const i = l.indexOf('='); return i > 0 ? { name: l.slice(0, i).trim(), target: l.slice(i + 1).trim() } : null; });
+  if (icons.some((x) => !x || !x.target)) { toast('桌面捷徑要寫成「名稱=軟體或網址」'); return false; }
+  try {
+    mProf = (await api('/api/maint/profile', { profile: { id: mProf, name: $('#mpName').value, auto: $('#mpAuto').checked, set: { noSleep: $('#mpNoSleep').checked, fastBoot: $('#mpFast').checked, ads: $('#mpAds').checked, home: $('#mpHome').value, startup: lines($('#mpStartup').value), icons, wallpaper: mWall } } })).id;
+    mDirty = false; await loadMaint(); return true;
+  } catch (e) { toast('失敗：' + e.message); return false; }
+}
+$('#mpSave').onclick = async () => { if (await mSaveProf()) toast('已儲存'); };
+const mNeedProf = async () => { if (mDirty || !mProf) return mSaveProf(); return true; };
+$('#mpApply').onclick = async () => { if (!clsNeedSel() && await mNeedProf()) mRun('profile-apply', { pid: mProf }, `把「${$('#mpName').value}」套用到 ${clsSel.size} 台電腦？`); };
+$('#mpCheck').onclick = async () => { if (!clsNeedSel() && await mNeedProf()) mRun('profile-check', { pid: mProf }); };
+$('#mpUndo').onclick = () => mRun('profile-undo', {}, `把 ${clsSel.size} 台電腦還原成套用之前的設定？`);
+$('#mpFound').onclick = (e) => { const b = e.target.closest('[data-su]'); if (!b) return; const t = $('#mpStartup'), l = lines(t.value); if (!l.includes(b.dataset.su)) { t.value = [...l, b.dataset.su].join('\n'); mDirty = true; mProfState(); } };
+function mProfState() {
+  const has = lines($('#mpStartup').value), su = M.startup.filter((x) => !has.includes(x.n));
+  $('#mpFound').innerHTML = su.length ? '<span class="muted">電腦上找到的（點一下加入）：</span>' + su.slice(0, 40).map((x) => `<button class="mini" data-su="${esc(x.n)}">${esc(x.n)}（${x.c}）</button>`).join('') : M.startup.length ? '' : '<span class="muted">按「只檢查」後，這裡會列出電腦上有哪些開機程式</span>';
+  const rows = machines.filter((m) => M.pcs[m.id] && M.pcs[m.id].profile && (!clsSel.size || clsSel.has(m.id)));
+  const KN = { noSleep: '不睡眠', fastBoot: '快速啟動', ads: '廣告', wallpaper: '桌布', home: '首頁', startup: '開機程式', icons: '桌面捷徑' };
+  $('#mpState').innerHTML = rows.length ? `<div class="mtbl"><table><tr><th>電腦</th><th>標準設定</th><th>結果</th><th>檢查時間</th></tr>${rows.map((m) => { const p = M.pcs[m.id].profile, pf = M.profiles.find((x) => x.id === p.pid), bad = p.items.filter((i) => !i.ok); return `<tr><td>${esc(pcName(m))}</td><td>${esc(pf ? pf.name : '')}${M.assigned[m.id] ? '' : ' <span class="muted">只檢查過</span>'}</td><td>${bad.length ? `<span class="tag fail">不符合 ${bad.length} 項</span> ${bad.map((i) => esc(KN[i.k] || i.k) + (i.note ? `<span class="muted">（${esc(i.note)}）</span>` : '')).join('、')}` : '<span class="tag ok">符合</span>'}</td><td class="muted">${agoT(p.at)}</td></tr>`; }).join('')}</table></div>` : '';
+}
+// 桌面
+$('#mdList').onclick = () => mRun('desk-list');
+$('#mdTidy').onclick = async () => { if (await mNeedProfForTidy()) mRun('desk-tidy', { pid: mProf || '', keep: lines($('#mdKeep').value) }, `整理 ${clsSel.size} 台電腦的桌面？\n沒列在保留清單的東西，會移到桌面上的「桌面整理」資料夾。`); };
+const mNeedProfForTidy = async () => !mDirty || confirm('標準設定改過還沒儲存，會用上次儲存的捷徑清單。要繼續嗎？');
+async function mDesk() {
+  if (!clsSel.size) { $('#mdOut').innerHTML = ''; return; }
+  let j; try { j = await api('/api/maint/desktop?ids=' + [...clsSel].slice(0, 300).join(',')); } catch { return; }
+  if (!j.pcs.length) { $('#mdOut').innerHTML = '<p class="muted">選取的電腦還沒查看過，請按上面的按鈕</p>'; return; }
+  const all = new Map(); for (const p of j.pcs) for (const k of new Set(p.items.map((i) => i.n))) { if (!all.has(k)) all.set(k, []); all.get(k).push(p.name); }
+  $('#mdOut').innerHTML = `<div class="mtbl"><table><tr><th>項目</th><th>在幾台的桌面上</th><th>電腦</th></tr>${[...all].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).slice(0, 300).map(([n, w]) => `<tr><td>${esc(n)}</td><td>${w.length}／${j.pcs.length}</td><td class="muted">${w.length === j.pcs.length ? '每台都有' : esc(w.slice(0, 8).join('、')) + (w.length > 8 ? '…' : '')}</td></tr>`).join('')}</table></div>`;
+}
+// 清潔
+let mcFilled = false;
+const mcGet = () => { const o = { days: +$('#mcDays').value || 30 }; $$('[data-c]').forEach((x) => (o[x.dataset.c] = x.checked)); return o; };
+function mCleanOut() {
+  if (!mcFilled) { mcFilled = true; $$('[data-c]').forEach((x) => (x.checked = !!M.clean[x.dataset.c])); $('#mcDays').value = M.clean.days; $('#mcIdle').value = M.clean.idleMin; }
+  const rows = machines.filter((m) => M.pcs[m.id] && M.pcs[m.id].clean && (!clsSel.size || clsSel.has(m.id)));
+  $('#mcOut').innerHTML = rows.length ? `<div class="mtbl"><table><tr><th>電腦</th><th>結果</th><th>明細</th><th>時間</th></tr>${rows.map((m) => { const c = M.pcs[m.id].clean; return `<tr><td>${esc(pcName(m))}</td><td>${c.dry ? '可清出' : '已清出'} <b>${fmtSize(c.bytes)}</b></td><td class="muted">${c.parts.filter((x) => x.files).map((x) => esc(x.k) + ' ' + fmtSize(x.bytes)).join('、') || '沒有東西可清'}</td><td class="muted">${agoT(c.at)}</td></tr>`; }).join('')}</table></div>` : '';
+}
+$('#mcDry').onclick = () => mRun('clean', { dry: true, opts: mcGet() });
+$('#mcRun').onclick = () => { const o = mcGet(), risky = [['recycle', '資源回收筒'], ['class', '「老師派送」舊檔案'], ['downloads', '下載資料夾舊檔案']].filter(([k]) => o[k]).map((x) => x[1]); mRun('clean', { opts: o, idleMin: $('#mcIdle').value }, `清潔 ${clsSel.size} 台電腦？刪掉就救不回來。${risky.length ? '\n\n包含使用者的檔案：' + risky.join('、') : ''}`); };
+$('#mcSave').onclick = async () => { try { await api('/api/maint/clean', { ...mcGet(), idleMin: $('#mcIdle').value }); toast('已儲存，排程會照這樣清'); } catch (e) { toast('失敗：' + e.message); } };
+// 更新
+$('#muSw').onclick = () => mRun('sw-scan');
+$('#muWu').onclick = () => mRun('wu-scan');
+$('#muBoot').onclick = () => { const ids = machines.filter((m) => m.online && M.pcs[m.id] && M.pcs[m.id].reboot).map((m) => m.id); command(ids, 'restart', ids.length ? mName(ids[0]) : ''); };
+function mUpd() {
+  const inSel = (x) => x.pcs.filter((id) => !clsSel.size || clsSel.has(id));
+  const boot = machines.filter((m) => m.online && M.pcs[m.id] && M.pcs[m.id].reboot).length; $('#muBoot').hidden = !boot; $('#muBoot').textContent = `讓等待重開的 ${boot} 台重新開機`;
+  const tbl = (key, title, list, name, btn) => {
+    const l = list.map((x) => ({ ...x, on: inSel(x) })).filter((x) => x.on.length), at = machines.filter((m) => M.pcs[m.id] && M.pcs[m.id][key + 'At'] && (!clsSel.size || clsSel.has(m.id))).length;
+    return `<h3 style="margin-top:20px">${title}</h3>` + (!at ? '<p class="muted">還沒檢查過</p>' : !l.length ? `<p>檢查過的 ${at} 台都是最新的</p>` : `<div class="mtbl"><table><tr><th><input type="checkbox" data-uall="${key}" aria-label="全選"></th><th>名稱</th><th>要更新的電腦</th><th></th></tr>${l.map((x) => { const skip = key === 'sw' && M.swSkip.includes(x.id); return `<tr><td><input type="checkbox" data-u="${key}|${esc(x.id)}" aria-label="選取" ${skip ? 'disabled' : mUpPick.has(key + '|' + x.id) ? 'checked' : ''}></td><td>${name(x)}</td><td title="${esc(x.on.map(mName).join('、'))}">${x.on.length} 台</td><td>${key === 'sw' ? `<button class="mini" data-skip="${esc(x.id)}">${skip ? '恢復更新' : '不要更新'}</button>` : ''}</td></tr>`; }).join('')}</table></div><div class="clsrow mact"><button class="pri" data-uins="${key}">${btn}</button>${key === 'wu' ? '<button data-ucrit="1">只勾重大和重要的</button>' : ''}</div>`);
+  };
+  $('#muOut').innerHTML = tbl('sw', '軟體', M.sw, (x) => `${esc(x.n)} <span class="muted">→ ${esc(x.av)}</span>`, '更新勾選的軟體') + tbl('wu', 'Windows 更新', M.wu, (x) => `${esc(x.t)} ${x.kev ? '<span class="tag fail">已被利用</span> ' : ''}${x.sev ? `<span class="tag ${x.sev === 'Critical' ? 'fail' : 'warn'}">${esc({ Critical: '重大', Important: '重要', Moderate: '中等', Low: '低' }[x.sev] || x.sev)}</span>` : ''}${x.mb ? ` <span class="muted">最多 ${x.mb} MB</span>` : ''}`, '安裝勾選的更新');
+}
+$('#muOut').onclick = async (e) => {
+  const t = e.target;
+  if (t.dataset.u) { t.checked ? mUpPick.add(t.dataset.u) : mUpPick.delete(t.dataset.u); return; }
+  if (t.dataset.uall) { $$(`[data-u^="${t.dataset.uall}|"]`).forEach((x) => { if (x.disabled) return; x.checked = t.checked; t.checked ? mUpPick.add(x.dataset.u) : mUpPick.delete(x.dataset.u); }); return; }
+  if (t.dataset.ucrit) { for (const k of [...mUpPick]) if (k.startsWith('wu|')) mUpPick.delete(k); let n = 0; for (const x of M.wu) if (x.kev || ['Critical', 'Important'].includes(x.sev)) { mUpPick.add('wu|' + x.id); n++; } mUpd(); if (!n) toast('沒有標示為重大或重要的更新'); return; }
+  if (t.dataset.skip) { const s = new Set(M.swSkip), id = t.dataset.skip; s.has(id) ? s.delete(id) : s.add(id); mUpPick.delete('sw|' + id); try { await api('/api/maint/skip', { ids: [...s] }); loadMaint(); } catch (err) { toast('失敗：' + err.message); } return; }
+  if (t.dataset.uins) {
+    const k = t.dataset.uins, items = [...mUpPick].filter((x) => x.startsWith(k + '|')).map((x) => x.slice(k.length + 1));
+    if (!items.length) return toast('請先勾選要更新的項目');
+    if (await mRun(k === 'sw' ? 'sw-update' : 'wu-install', { items }, `在選取的 ${clsSel.size} 台電腦${k === 'sw' ? '更新' : '安裝'} ${items.length} 個項目？\n${k === 'sw' ? '正在使用的軟體可能會被關掉。' : '不會自動重新開機。'}`)) { for (const i of items) mUpPick.delete(k + '|' + i); mUpd(); }
+  }
+};
+// 弱點
+let mV = null;
+async function mVul() { try { mV = await api('/api/maint/vuln'); } catch { return; } mVulDraw(); }
+function mVulDraw() {
+  if (!mV) return;
+  const k = mV.kev; $('#mvInfo').textContent = k.at ? `漏洞清單 ${k.ver}，共 ${k.n} 筆` : '漏洞清單還沒下載' + (k.err ? '：' + k.err : '');
+  const on = (l) => l.filter((id) => !clsSel.size || clsSel.has(id)), l = mV.list.map((x) => ({ ...x, on: on(x.pcs) })).filter((x) => x.on.length), un = new Set([...on(mV.noSw), ...on(mV.noWu)]).size;
+  $('#mvOut').innerHTML = (un ? `<p><span class="tag warn">注意</span> 有 ${un} 台還沒檢查過更新，結果不完整。</p>` : '') + (l.length ? `<div class="mtbl"><table><tr><th>程度</th><th>問題</th><th>電腦</th><th>怎麼處理</th><th></th></tr>${l.map((x, i) => `<tr><td>${['', '<span class="tag">低</span>', '<span class="tag warn">中</span>', '<span class="tag fail">高</span>'][x.sev]}</td><td><b>${esc(x.title)}</b>${x.why ? `<div class="muted">${esc(x.why)}</div>` : ''}</td><td title="${esc(x.on.map(mName).join('、'))}">${x.on.length} 台<div class="muted">${esc(x.on.slice(0, 3).map(mName).join('、'))}${x.on.length > 3 ? '…' : ''}</div></td><td>${esc(x.fix)}</td><td>${x.go ? `<button class="mini" data-vgo="${i}">去處理</button>` : ''}</td></tr>`).join('')}</table></div>` : un ? '' : '<p>沒有發現問題</p>');
+  $('#mvOut').onclick = (e) => { const b = e.target.closest('[data-vgo]'); if (!b) return; const x = l[+b.dataset.vgo]; clsSel = new Set(x.on); if (x.go.id) mUpPick = new Set([x.go.k + '|' + x.go.id]); renderClsPcs(); $(`#mTabs [data-mt=${x.go.k === 'office' ? 'office' : 'upd'}]`).click(); toast('已選好相關的電腦' + (x.go.id ? '並勾選更新' : '')); };
+}
+$('#mvScan').onclick = async () => { if (clsNeedSel()) return; if (await mRun('sw-scan')) mRun('wu-scan'); };
+$('#mvKev').onclick = async () => { try { await api('/api/maint/kev', {}); toast('清單已更新'); mVul(); } catch (e) { toast('失敗：' + e.message); } };
+// 名稱與 IP
+async function mNetLoad() { try { const j = await api('/api/maint/net'); mNet = j.pcs; $('#mnRoster').innerHTML = j.roster ? `有 ${j.roster} 台在名單上、還沒加入 <button class="mini" id="mnRc">清空名單</button>` : ''; for (const m of machines) { const p = M && M.pcs[m.id] && M.pcs[m.id].plan; if (p && !mVals[m.id]) mVals[m.id] = { name: p.name && p.name !== m.name ? p.name : '', ip: p.ip && p.ip !== (mNet[m.id] || {}).ip ? p.ip : '' }; } mNetRows(); } catch {} }
+const mNetPcs = () => mSel().sort((a, b) => pcName(a).localeCompare(pcName(b), undefined, { numeric: true }));
+function mNetRows() {
+  const l = mNetPcs(), key = l.map((m) => m.id).join() + Object.keys(mNet).length + $('#mnDhcp').checked;
+  if ($('#mnRows').dataset.k === key && $('#mnRows').innerHTML) return; $('#mnRows').dataset.k = key;
+  const n0 = l.map((m) => mNet[m.id]).find((x) => x && x.gw); if (n0) { if (!$('#mnGw').value) $('#mnGw').value = n0.gw; if (!$('#mnDns').value) $('#mnDns').value = n0.dns; if (!$('#mnMask').value && n0.prefix) $('#mnMask').value = maskText(n0.prefix); }
+  $('#mnRows').innerHTML = l.length ? `<div class="mtbl"><table><tr><th>電腦</th><th>MAC</th><th>現在名稱</th><th>新名稱</th><th>現在 IP</th><th>新 IP</th></tr>${l.map((m) => { const n = mNet[m.id] || {}, v = mVals[m.id] || {}; return `<tr><td>${esc(pcName(m))}</td><td class="muted">${esc(n.mac || '—')}</td><td>${esc(m.name)}</td><td><input type="text" data-nn="${m.id}" value="${esc(v.name || '')}" aria-label="新名稱"></td><td>${esc(n.ip || '—')} <span class="muted">${n.dhcp === true ? '自動' : n.dhcp === false ? '固定' : ''}</span></td><td><input type="text" data-ni="${m.id}" value="${esc(v.ip || '')}" aria-label="新 IP" ${$('#mnDhcp').checked ? 'disabled' : ''}></td></tr>`; }).join('')}</table></div>` : '<p class="muted">請先在上面選電腦</p>';
+}
+const maskText = (p) => [0, 1, 2, 3].map((i) => 256 - 2 ** (8 - Math.max(0, Math.min(8, p - i * 8)))).join('.');
+const maskBits = (v) => { v = v.trim().replace(/^\//, ''); if (/^\d{1,2}$/.test(v)) return +v; for (let p = 8; p <= 30; p++) if (maskText(p) === v) return p; return 0; };
+const mnRedraw = () => { $('#mnRows').dataset.k = ''; mNetRows(); };
+$('#mnRows').oninput = (e) => { const d = e.target.dataset, id = d.nn || d.ni; if (id) (mVals[id] = mVals[id] || {})[d.nn ? 'name' : 'ip'] = e.target.value; };
+$('#mnDhcp').onchange = mnRedraw;
+$('#mnFill').onclick = () => {
+  if (clsNeedSel()) return;
+  const nm = /^(.*?)(\d+)$/.exec($('#mnName0').value.trim()), ip = /^(\d+\.\d+\.\d+\.)(\d+)$/.exec($('#mnIp0').value.trim());
+  if ($('#mnName0').value.trim() && !nm) return toast('名稱最後要是數字，例如 PC-01');
+  if ($('#mnIp0').value.trim() && !ip) return toast('IP 不對');
+  if (!nm && !ip) return toast('請先填起始的名稱或 IP');
+  const l = mNetPcs(); if (ip && +ip[2] + l.length - 1 > 254) return toast('IP 會超過 254，請換起始值或分批');
+  l.forEach((m, i) => { const v = mVals[m.id] = mVals[m.id] || {}; if (nm) v.name = nm[1] + String(+nm[2] + i).padStart(nm[2].length, '0'); if (ip) v.ip = ip[1] + (+ip[2] + i); }); mnRedraw();
+};
+$('#mnClear').onclick = () => { mVals = {}; mnRedraw(); };
+$('#mnGo').onclick = async () => {
+  if (clsNeedSel()) return;
+  const dhcp = $('#mnDhcp').checked, rows = {}; let a = 0, b = 0;
+  for (const m of mSel()) { const v = mVals[m.id] || {}; rows[m.id] = { name: v.name || '', ip: dhcp ? '' : v.ip || '' }; if (v.name) a++; if (dhcp || v.ip) b++; }
+  if (!a && !b) return toast('還沒填新名稱或 IP');
+  if (await mRun('net', { rows, dhcp, prefix: maskBits($('#mnMask').value), gw: $('#mnGw').value, dns: $('#mnDns').value }, `確定更改？\n名稱 ${a} 台、IP ${b} 台。\nIP 更改時會短暫斷線。`)) { for (const id of Object.keys(rows)) delete mVals[id]; mnRedraw(); }
+};
+function parseCsv(t) {
+  t = t.replace(/^\ufeff/, ''); const sep = t.split('\n')[0].includes('\t') ? '\t' : ','; const rows = []; let row = [], c = '', q = false;
+  for (let i = 0; i < t.length; i++) { const x = t[i]; if (q) { if (x === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += x; } else if (x === '"') q = true; else if (x === sep) { row.push(c); c = ''; } else if (x === '\n') { row.push(c); rows.push(row); row = []; c = ''; } else if (x !== '\r') c += x; }
+  if (c || row.length) { row.push(c); rows.push(row); } return rows.filter((r) => r.some((x) => x.trim()));
+}
+let mnImpRows = null;
+$('#mnRoster').onclick = async (e) => { if (e.target.id === 'mnRc' && confirm('清空還沒加入的電腦名單？')) { await api('/api/maint/roster-clear', {}); mNetLoad(); } };
+$('#mnImp').onclick = () => $('#mnFile').click();
+$('#mnFile').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const buf = await f.arrayBuffer(); let t; try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { t = new TextDecoder('big5').decode(buf); }   // 中文 Excel 存的 CSV 常是 Big5
+    const rows = parseCsv(t), H = (rows[0] || []).map((x) => x.trim().toLowerCase()), col = (...n) => H.findIndex((h) => n.includes(h));
+    const ix = { group: col('群組', 'group'), label: col('顯示名稱', '標籤', 'label'), name: col('電腦名稱', '名稱', 'name'), ip: col('ip', 'ip 位址', 'ip位址'), mac: col('mac', 'mac 位址', 'mac位址', 'mac address'), mask: col('子網路遮罩', '遮罩', 'mask'), gw: col('閘道', '預設閘道', 'gateway'), dns: col('dns') };
+    if (ix.mac < 0) return toast('找不到「MAC」這一欄。請用匯出的檔案來改');
+    const un = (v) => (v || '').trim().replace(/^'(?=[=+\-@])/, '');
+    mnImpRows = rows.slice(1).map((r) => { const o = {}; for (const k in ix) o[k] = ix[k] >= 0 ? un(r[ix[k]]) : ''; return o; });
+    const j = await api('/api/maint/ip-import', { rows: mnImpRows });
+    $('#mnImpOut').innerHTML = `<p><b>${j.diff.length}</b> 台有變更，${j.same} 台相同，${j.wait} 台還沒加入${j.bad.length ? `，<b style="color:#dc2626">${j.bad.length} 列有問題會略過</b>` : ''}</p>${j.bad.slice(0, 10).map((x) => `<div class="clsbad">${esc(x)}</div>`).join('')}${j.diff.length ? `<div class="mtbl" style="max-height:260px;overflow-y:auto"><table><tr><th>電腦</th><th>變更</th></tr>${j.diff.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.ch)}</td></tr>`).join('')}</table></div>` : ''}<div class="clsrow mact">${j.diff.length || j.wait ? '<button class="pri" id="mnImpOk">確認匯入</button>' : ''}<button id="mnImpNo">取消</button></div>`;
+  } catch (err) { toast('匯入失敗：' + err.message); }
+};
+$('#mnImpOut').onclick = async (e) => {
+  if (e.target.id === 'mnImpNo') { $('#mnImpOut').innerHTML = ''; return; }
+  if (e.target.id !== 'mnImpOk') return;
+  try {
+    const j = await api('/api/maint/ip-import', { rows: mnImpRows, apply: true }), ids = Object.keys(j.rows);
+    for (const id of ids) mVals[id] = { name: j.rows[id].name || '', ip: j.rows[id].ip || '' };
+    if (j.prefix) $('#mnMask').value = maskText(j.prefix); if (j.gw) $('#mnGw').value = j.gw; if (j.dns) $('#mnDns').value = j.dns;
+    $('#mnImpOut').innerHTML = `<p>已匯入。${ids.length ? `有 ${ids.length} 台要改名稱或 IP，已填在下面，確認後按「送出更改」。` : ''}</p>`;
+    await refresh(); if (ids.length) { clsSel = new Set(ids); $('#mnDhcp').checked = false; renderClsPcs(); } await mNetLoad(); mnRedraw();
+  } catch (err) { toast('失敗：' + err.message); }
+};
+// Office
+function mOffice() {
+  $('#moOdt').textContent = M.odt ? `部署工具：${M.odt.name}` : '還沒上傳部署工具';
+  if (!$('#moProd').options.length) { $('#moProd').innerHTML = M.office.map((o) => `<option value="${o.id}">${esc(o.n)}</option>`).join(''); $('#moEx').innerHTML = M.officeApps.map((a) => `<label><input type="checkbox" value="${a}" ${['Groove', 'Lync'].includes(a) ? 'checked' : ''}> ${{ Groove: '舊版 OneDrive（Groove）', Lync: 'Skype for Business' }[a] || a}</label>`).join(''); }
+}
+$('#moUp').onclick = () => $('#moFile').click();
+$('#moFile').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { await mUpload(f, 'for=odt&', (n) => { $('#moOdt').textContent = `上傳中 ${n}%`; }); toast('已上傳'); } catch (err) { toast('失敗：' + err.message); } loadMaint(); };
+$('#moInstall').onchange = (e) => { $('#moSet').hidden = !e.target.checked; };
+$('#moGo').onclick = () => { const o = { remove: $('#moRemove').checked, install: $('#moInstall').checked, product: $('#moProd').value, bits: $('#moBits').value, source: $('#moSrc').value, exclude: $$('#moEx input').filter((x) => x.checked).map((x) => x.value), xml: $('#moXml').value.trim() }; if (!o.remove && !o.install) return toast('請選要移除還是安裝'); mRun('office', { office: o }, `在 ${clsSel.size} 台電腦${[o.remove && '移除現有 Office', o.install && '安裝新的 Office'].filter(Boolean).join('，再')}？\n正在使用的 Office 會被關閉，沒存檔的內容會不見。`); };
+// 隨身碟紀錄
+async function mUsb() { await loadMaint(); if (!M) return; $('#mbOn').checked = M.usb.on; $('#mbDays').value = M.usb.days; try { const { log } = await api('/api/maint/usb'); $('#mbOut').innerHTML = log.length ? `<div class="mtbl"><table><tr><th>時間</th><th>電腦</th><th>使用者</th><th>動作</th><th>檔案</th></tr>${log.map((x) => `<tr><td class="muted">${agoT(x.at)}</td><td>${esc(x.name)}</td><td>${esc(x.u.replace(/^.*\\/, ''))}</td><td>${x.t === 'run' ? '執行程式' : '打開'}</td><td style="overflow-wrap:anywhere">${esc(x.f)}</td></tr>`).join('')}</table></div>${M.usb.n > log.length ? `<p class="muted">只顯示最近 ${log.length} 筆，全部請用匯出</p>` : ''}` : '<p class="muted">還沒有紀錄</p>'; } catch {} }
+$('#mbSave').onclick = async () => { const on = $('#mbOn').checked; if (on && !M.usb.on && !confirm('開啟後會記錄所有電腦的隨身碟使用情形。\n已經取得學校同意並告知學生了嗎？')) return; try { await api('/api/maint/usb', { on, days: $('#mbDays').value }); toast('已儲存'); mUsb(); } catch (e) { toast('失敗：' + e.message); } };
+$('#mbClear').onclick = async () => { if (!confirm('清空所有隨身碟紀錄？清掉就救不回來。')) return; try { await api('/api/maint/usb-clear', {}); mUsb(); } catch (e) { toast('失敗：' + e.message); } };
 async function loadPkgs() {
   const { packages } = await api('/api/packages');
   $('#depPkgs').innerHTML = packages.length ? `<table><tr><th>名稱</th><th>檔案</th><th class="num">大小</th><th>參數</th><th></th></tr>${packages.map((p) => `<tr>

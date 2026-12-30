@@ -115,7 +115,7 @@ setInterval(() => { try { save(); } catch (e) { console.error('存檔失敗', e.
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { dirty = true; saveUsage(); try { save(); } catch {} process.exit(0); });
 
 // ---------- 永久事件紀錄（稽核 log）----------
-const KIND_NAMES = { login: '登入', 'login-fail': '登入失敗', cmd: '下指令', deploy: '派送', schedule: '排程', remote: '遠端控制', blacklist: '黑名單', rule: '視窗規則', usb: 'USB', help: '求助', tray: '托盤', 'new': '新電腦' };
+const KIND_NAMES = { login: '登入', 'login-fail': '登入失敗', cmd: '下指令', deploy: '派送', schedule: '排程', remote: '遠端控制', blacklist: '黑名單', rule: '視窗規則', usb: 'USB', help: '求助', tray: '托盤', maint: '維護', 'new': '新電腦' };
 function logEvent(kind, machineId, text, extra = {}) {
   try {
     if (fs.existsSync(EVENTS_FILE) && fs.statSync(EVENTS_FILE).size > MAX_EVENTS) {
@@ -229,11 +229,11 @@ function addAlert(machineId, kind, text, extra = {}, dedupMs = 120000) {
 
 // ---------- 指令 ----------
 const CMD_TYPES = new Set(['lock', 'message', 'shutdown', 'restart', 'cancel', 'kill', 'inventory', 'screenshot', 'deploy']);
-const CMD_NAMES = { lock: '鎖定', message: '傳訊息', shutdown: '關機', restart: '重新開機', cancel: '取消關機', kill: '結束程式', inventory: '重新盤點', screenshot: '截圖', deploy: '派送', vncrelay: '遠端控制（電腦端中繼）', classfile: '教室：傳檔案', classopen: '教室：打開', classclose: '教室：關閉軟體', startmenu: '讀取開始功能表' };
+const CMD_NAMES = { lock: '鎖定', message: '傳訊息', shutdown: '關機', restart: '重新開機', cancel: '取消關機', kill: '結束程式', inventory: '重新盤點', screenshot: '截圖', deploy: '派送', vncrelay: '遠端控制（電腦端中繼）', classfile: '教室：傳檔案', classopen: '教室：打開', classclose: '教室：關閉軟體', startmenu: '讀取開始功能表', maint: '維護', clean: '清潔', scan: '檢查更新' };
 function enqueue(id, type, args, onCid) {
   const L = getLive(id);
   const cmd = { cid: rand(6), type, args: args || {}, at: Date.now() };
-  if (onCid) onCid(cmd.cid);
+  if (onCid) onCid(cmd.cid, cmd);
   L.queue.push(cmd);
   L.log.unshift({ cid: cmd.cid, type, name: CMD_NAMES[type], args: cmd.args, at: cmd.at, status: 'queued', msg: '等待電腦接收' });
   if (L.log.length > 40) L.log.length = 40;
@@ -260,11 +260,12 @@ const classDone = (t) => t.st === 'ok' || t.st === 'fail' || t.st === 'offline';
 function classResult(cid, status, msg) {
   const x = classCids.get(cid);
   if (!x) return;
+  if (!x.job) { if (status === 'ok' || status === 'fail') classCids.delete(cid); return; }   // 自動維持，不列入紀錄
   const t = x.job.targets[x.mid];
   if (!t || t.cid !== cid) { classCids.delete(cid); return; }
   if (status === 'fail' && /^不認識的指令/.test(msg)) msg = '這台的 agent 版本太舊，等它自動更新後再重送';
   t.st = status; t.msg = msg; t.at = Date.now();
-  if (classDone(t)) classCids.delete(cid);
+  if (classDone(t)) { classCids.delete(cid); classPump(x.job); }
   dirty = true;
 }
 // 相對路徑：去掉危險字元；有「..」或空名稱就不收
@@ -282,25 +283,44 @@ function cleanRel(v) {
   return out.join('/');
 }
 function classSendTo(job, ids) {
-  const now = Date.now(), type = { files: 'classfile', open: 'classopen', close: 'classclose' }[job.kind];
-  const args = job.kind === 'files' ? { label: job.title, files: job.files, dest: job.dest, open: job.open } : { label: job.title, target: job.target, args: job.args };
+  const now = Date.now();
   for (const id of ids) {
     const m = state.machines[id];
     if (!m) continue;
     const old = job.targets[id];
     if (old && old.cid) classCids.delete(old.cid);
-    if (now - (m.lastSeen || 0) >= ONLINE_MS) { job.targets[id] = { st: 'offline', msg: '沒開機或離線', at: now }; continue; }
-    const t = job.targets[id] = { st: 'queued', msg: '等待電腦接收', at: now };
+    const act = (live.get(id) || {}).act;
+    if (now - (m.lastSeen || 0) >= ONLINE_MS) job.targets[id] = { st: 'offline', msg: '沒開機或離線', at: now };
+    else if (job.idleMin && act && now - act.at < 60000 && act.idle < job.idleMin * 60) job.targets[id] = { st: 'offline', msg: '有人正在用，先跳過', at: now };
+    else job.targets[id] = { st: 'wait', msg: '排隊中', at: now };
+  }
+  classPump(job);
+  dirty = true;
+}
+// 送出排隊中的電腦；有設分批的工作，同時只跑幾台
+function classPump(job) {
+  const now = Date.now(), type = { files: 'classfile', open: 'classopen', close: 'classclose' }[job.kind] || 'maint';
+  if (process.uptime() < 30 && !Object.values(job.targets).some((t) => t.st === 'wait' && t.at > now - process.uptime() * 1000)) return;   // 剛重開，等電腦連回來
+  let run = Object.values(job.targets).filter((t) => t.st === 'queued' || t.st === 'sent').length;
+  for (const [id, t] of Object.entries(job.targets)) {
+    if (t.st !== 'wait') continue;
+    if (job.batch && run >= job.batch) break;
+    if (!state.machines[id] || now - (state.machines[id].lastSeen || 0) >= ONLINE_MS) { t.st = 'offline'; t.msg = '輪到時已經離線'; continue; }
+    run++;
+    t.st = 'queued'; t.msg = '等待電腦接收'; t.at = now;
+    const args = type === 'maint' ? { label: maint.OPS[job.kind].n, timeout: job.limit, json: '' }
+      : job.kind === 'files' ? { label: job.title, files: job.files, dest: job.dest, open: job.open } : { label: job.title, target: job.target, args: job.args };
     // enqueue 可能立刻放行等待中的連線，所以先登記再送
-    t.cid = enqueue(id, type, args, (cid) => { t.cid = cid; classCids.set(cid, { job, mid: id }); });
+    enqueue(id, type, args, (cid, cmd) => { t.cid = cid; classCids.set(cid, { job, mid: id }); if (type === 'maint') cmd.args.json = JSON.stringify(Object.assign(maint.argsFor(job, id), { cid })); });
   }
   dirty = true;
 }
 function classSweep() {
   const now = Date.now();
+  for (const j of state.classJobs) classPump(j);
   for (const j of state.classJobs) for (const [mid, t] of Object.entries(j.targets)) {
-    if (classDone(t)) continue;
-    const limit = t.st === 'queued' ? CMD_TTL_MS : j.kind === 'files' ? 3600000 : 90000;
+    if (classDone(t) || t.st === 'wait') continue;
+    const limit = t.st === 'queued' ? CMD_TTL_MS : j.limit ? j.limit * 1000 + 60000 : j.kind === 'files' ? 3600000 : 90000;
     if (now - t.at < limit + 5000) continue;
     const L = live.get(mid);
     if (L) L.queue = L.queue.filter((c) => c.cid !== t.cid);
@@ -310,7 +330,9 @@ function classSweep() {
 }
 function classClean() {
   const now = Date.now();
-  state.classJobs = state.classJobs.filter((j) => now - j.at < CLASS_KEEP_MS).slice(0, 30);
+  maint.sweep();
+  const cnt = {};
+  state.classJobs = state.classJobs.filter((j) => { const k = j.page || 'class'; cnt[k] = (cnt[k] || 0) + 1; return now - j.at < CLASS_KEEP_MS && cnt[k] <= 30; });
   const used = new Set(state.classJobs.flatMap((j) => (j.files || []).map((f) => f.fid)));
   for (const [fid, f] of Object.entries(state.classFiles)) {
     if (used.has(fid) || now - f.at < 2 * 3600000) continue;
@@ -318,49 +340,54 @@ function classClean() {
     delete state.classFiles[fid];
   }
   // 伺服器中途重開留下的殘檔
-  for (const n of fs.readdirSync(CLASS_DIR)) if (!state.classFiles[n]) { try { if (now - fs.statSync(path.join(CLASS_DIR, n)).mtimeMs > 2 * 3600000) fs.unlinkSync(path.join(CLASS_DIR, n)); } catch {} }
+  for (const n of fs.readdirSync(CLASS_DIR)) if (!state.classFiles[n] && !maint.file(n)) { try { if (now - fs.statSync(path.join(CLASS_DIR, n)).mtimeMs > 2 * 3600000) fs.unlinkSync(path.join(CLASS_DIR, n)); } catch {} }
   dirty = true;
 }
 setInterval(() => { try { classSweep(); } catch (e) { console.error('教室工作檢查失敗', e.message); } }, 5000).unref();
 setInterval(() => { try { classClean(); } catch (e) { console.error('教室檔案清理失敗', e.message); } }, 3600000).unref();
 setTimeout(() => { try { classClean(); } catch {} }, 5000).unref();
-function classPublic() {
+function classPublic(page) {
   const now = Date.now();
   return {
-    jobs: state.classJobs.map((j) => ({
-      jid: j.jid, at: j.at, kind: j.kind, title: j.title, open: !!j.open, size: (j.files || []).reduce((a, f) => a + f.size, 0),
+    jobs: state.classJobs.filter((j) => (j.page || 'class') === page).map((j) => ({
+      jid: j.jid, at: j.at, kind: j.kind, kname: maint.OPS[j.kind] ? maint.OPS[j.kind].n : '', title: j.title, open: !!j.open, size: (j.files || []).reduce((a, f) => a + f.size, 0),
       targets: Object.entries(j.targets).map(([id, t]) => ({ id, name: state.machines[id] ? state.machines[id].label || state.machines[id].name : '（已刪除）', online: !!state.machines[id] && now - (state.machines[id].lastSeen || 0) < ONLINE_MS, st: t.st, msg: t.msg })),
     })),
     apps: state.classApps, maxFile: MAX_PKG,
   };
 }
+// 收上傳檔案，存到 data/class/<fid>；失敗時已回覆錯誤並回傳 null
+async function recvFile(req, res, url) {
+  const rel = cleanRel(url.searchParams.get('rel'));
+  if (!rel) { req.resume(); send(res, 400, { error: '檔名不能用' }); return null; }
+  const fid = rand(10), fp = path.join(CLASS_DIR, fid), hash = crypto.createHash('sha256');
+  let size = 0;
+  const ws = fs.createWriteStream(fp);
+  const werr = new Promise((_, rej) => ws.once('error', rej)); werr.catch(() => {});
+  try {
+    for await (const c of req) {
+      size += c.length;
+      if (size > MAX_PKG) throw new Error(`檔案太大（單檔上限 ${Math.round(MAX_PKG / 1048576)}MB）`);
+      hash.update(c);
+      if (!ws.write(c)) await Promise.race([new Promise((ok) => ws.once('drain', ok)), werr]);
+    }
+    await Promise.race([new Promise((ok) => ws.end(ok)), werr]);
+  } catch (e) {
+    ws.destroy(); fs.unlink(fp, () => {});
+    if (!res.destroyed) send(res, 400, { error: e.message || '上傳失敗' }, { Connection: 'close' });
+    return null;
+  }
+  return { fid, info: { rel, size, sha: hash.digest('hex'), at: Date.now() } };
+}
 async function classApi(p, req, res, url) {
-  if (p === '/api/class' && req.method === 'GET') return send(res, 200, classPublic());
+  if (p === '/api/class' && req.method === 'GET') return send(res, 200, classPublic(url.searchParams.get('page') || 'class'));
   if (p === '/api/class/scan' && req.method === 'GET') return send(res, 200, { apps: (live.get(str(url.searchParams.get('id'), 64)) || {}).apps || null });
   if (req.method !== 'POST') return send(res, 404, { error: 'not found' });
   if (p === '/api/class/upload') {
-    const rel = cleanRel(url.searchParams.get('rel'));
-    if (!rel) { req.resume(); return send(res, 400, { error: '檔名不能用' }); }
-    const fid = rand(10), fp = path.join(CLASS_DIR, fid), hash = crypto.createHash('sha256');
-    let size = 0;
-    const ws = fs.createWriteStream(fp);
-    const werr = new Promise((_, rej) => ws.once('error', rej)); werr.catch(() => {});
-    try {
-      for await (const c of req) {
-        size += c.length;
-        if (size > MAX_PKG) throw new Error(`檔案太大（單檔上限 ${Math.round(MAX_PKG / 1048576)}MB）`);
-        hash.update(c);
-        if (!ws.write(c)) await Promise.race([new Promise((ok) => ws.once('drain', ok)), werr]);
-      }
-      await Promise.race([new Promise((ok) => ws.end(ok)), werr]);
-    } catch (e) {
-      ws.destroy(); fs.unlink(fp, () => {});
-      if (!res.destroyed) send(res, 400, { error: e.message || '上傳失敗' }, { Connection: 'close' });
-      return;
-    }
-    state.classFiles[fid] = { rel, size, sha: hash.digest('hex'), at: Date.now() };
+    const f = await recvFile(req, res, url); if (!f) return;
+    state.classFiles[f.fid] = f.info;
     dirty = true;
-    return send(res, 200, { ok: true, fid });
+    return send(res, 200, { ok: true, fid: f.fid });
   }
   const b = await readJson(req);
   if (p === '/api/class/send') {
@@ -398,6 +425,7 @@ async function classApi(p, req, res, url) {
     if (!job) return send(res, 404, { error: '找不到這筆紀錄' });
     if (job.files && job.files.some((f) => !state.classFiles[f.fid])) return send(res, 400, { error: '檔案已經清掉了，請重新上傳' });
     const ids = Object.keys(job.targets).filter((id) => ['fail', 'offline'].includes(job.targets[id].st));
+    if (job.kind === 'office' && !maint.file(job.opts.common.odt.fid)) return send(res, 400, { error: '部署工具換過了，請重新送出' });
     classSendTo(job, ids);
     return send(res, 200, { ok: true, n: ids.length });
   }
@@ -424,6 +452,12 @@ async function classApi(p, req, res, url) {
   }
   return send(res, 404, { error: 'not found' });
 }
+
+const maint = require('./maint.js')({
+  state, DATA, getText: (u) => httpsGetText(u, 3, 20 * 1048576), FILE_DIR: CLASS_DIR, send, readJson, str, rand, logEvent, live, getLive, ONLINE_MS, enqueue, recvFile,
+  runJob: classSendTo, touch: () => { dirty = true; }, machineName: (id) => (state.machines[id] ? state.machines[id].label || state.machines[id].name : '（已刪除）'),
+  trackCid: (cid, mid) => classCids.set(cid, { job: null, mid }),
+});
 
 // ---------- 自動化：目標電腦 ----------
 function targetIds(target) {
@@ -469,7 +503,8 @@ function runSchedules() {
     const args = {};
     if (s.action === 'message') args.text = s.args && s.args.text || '';
     if (s.action === 'shutdown' || s.action === 'restart') { args.delay = (s.args && s.args.delay) || 60; args.text = (s.args && s.args.text) || ''; }
-    for (const id of ids) enqueue(id, s.action, args);
+    if (s.action === 'clean' || s.action === 'scan') { try { maint.scheduled(s.action, ids, s.name); } catch (e) { console.error('排程維護失敗', e.message); } }
+    else for (const id of ids) enqueue(id, s.action, args);
     s.lastRun = d.toLocaleString('sv').slice(0, 16);
     dirty = true;
     logEvent('schedule', '', `排程「${s.name}」觸發（${CMD_NAMES[s.action] || s.action}），送給 ${ids.length} 台`, { n: ids.length });
@@ -494,13 +529,15 @@ async function agentSync(req, res) {
   }
   m.name = str(b.name, 64) || m.name;
   if (b.av) m.agentVer = str(b.av, 20);
+  const gone = now - (m.lastSeen || 0) > 180000;
   m.lastSeen = now;
   const L = getLive(id);
+  if (gone) L.bootSeq = (L.bootSeq || 0) + 1;
   L.ip = clientIp(req);
   if (m.lastIp !== L.ip) m.lastIp = L.ip;
   dirty = true;
 
-  if (b.inv && typeof b.inv === 'object') { m.inv = b.inv; m.invAt = now; }
+  if (b.inv && typeof b.inv === 'object') { m.inv = b.inv; m.invAt = now; delete m.invStale; }
   if (b.stat && typeof b.stat === 'object') L.stat = b.stat;
   if (b.net) {
     L.net = { rx: Math.max(0, +b.net.rx || 0), tx: Math.max(0, +b.net.tx || 0) };
@@ -515,6 +552,7 @@ async function agentSync(req, res) {
   }
   if (Array.isArray(b.results)) {
     for (const r of b.results) if (r && Array.isArray(r.apps)) L.apps = { at: now, items: r.apps.slice(0, 600).map((x) => ({ name: str(x && x.n, 80), target: str(x && x.p, 400) })).filter((x) => x.name && x.target) };
+    for (const r of b.results) if (r && typeof r.data === 'string' && r.data && classCids.has(str(r.cid, 20)) && classCids.get(str(r.cid, 20)).mid === id) maint.onData(id, r.data);
     for (const r of b.results) setLog(L, str(r.cid, 20), r.ok ? 'ok' : 'fail', str(r.msg, 300) || (r.ok ? '完成' : '失敗'));
   }
   if (Array.isArray(b.hits)) {
@@ -533,6 +571,7 @@ async function agentSync(req, res) {
     }
   }
 
+  try { maint.onSync(m, b); } catch (e) { console.error('維護資料處理失敗', e.message); }
   if (Array.isArray(b.events)) {
     for (const e of b.events.slice(0, 10)) {
       if (e && e.kind === 'tray') {
@@ -557,7 +596,7 @@ async function agentSync(req, res) {
       if (t - c.at > ttl) setLog(L, c.cid, 'fail', '逾時：電腦沒有在期限內連上，指令作廢');
       else { cmds.push(c); setLog(L, c.cid, 'sent', '已送達，執行中'); }
     }
-    const out = { cmds, needInv: !m.inv, procs: t < L.wantProcsUntil };
+    const out = { cmds, needInv: !m.inv || !!m.invStale, procs: t < L.wantProcsUntil, usb: maint.usbOn() };
     if (b.blv !== state.blacklist.version) out.bl = state.blacklist;
     const av = agentVer();
     if (av && b.av && b.av !== av) out.av = av;
@@ -750,7 +789,7 @@ async function api(req, res, url) {
   }
   if (p === '/api/agent/classfile') {
     if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
-    const fid = str(url.searchParams.get('fid'), 40), f = state.classFiles[fid], fp = path.join(CLASS_DIR, fid);
+    const fid = str(url.searchParams.get('fid'), 40), f = state.classFiles[fid] || maint.file(fid), fp = path.join(CLASS_DIR, fid);
     if (!f || !fs.existsSync(fp)) return send(res, 404, { error: 'file gone' });
     if (classDl >= CLASS_DL_MAX) return send(res, 503, { error: 'busy' });
     classDl++;
@@ -766,7 +805,7 @@ async function api(req, res, url) {
   if (p === '/api/agent/file') {
     if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
     const name = str(url.searchParams.get('name'), 40);
-    if (!['agent.ps1', 'tray.ps1', 'version.txt'].includes(name)) return send(res, 404, { error: 'no file' });
+    if (!['agent.ps1', 'tray.ps1', 'version.txt', 'maint.ps1'].includes(name)) return send(res, 404, { error: 'no file' });
     const fp = path.join(AGENT_DIST, name);
     if (!fs.existsSync(fp)) return send(res, 404, { error: 'file gone' });
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -862,7 +901,7 @@ async function api(req, res, url) {
   }
   if (p === '/api/delete' && req.method === 'POST') {
     const b = await readJson(req);
-    delete state.machines[b.id]; live.delete(b.id);
+    delete state.machines[b.id]; live.delete(b.id); maint.onGone(b.id);
     state.alerts = state.alerts.filter((a) => a.machineId !== b.id);
     dirty = true;
     return send(res, 200, { ok: true });
@@ -903,7 +942,7 @@ async function api(req, res, url) {
         enabled: s.enabled !== false,
         days: Array.isArray(s.days) ? s.days.map((d) => parseInt(d, 10)).filter((d) => d >= 0 && d <= 6) : [],
         time: /^\d{2}:\d{2}$/.test(s.time) ? s.time : '12:00',
-        action: ['lock', 'shutdown', 'restart', 'message', 'screenshot'].includes(s.action) ? s.action : 'lock',
+        action: ['lock', 'shutdown', 'restart', 'message', 'screenshot', 'clean', 'scan'].includes(s.action) ? s.action : 'lock',
         args: { text: str(s.args && s.args.text, 200), delay: Math.max(5, Math.min(3600, parseInt(s.args && s.args.delay, 10) || 60)) },
         target: { kind: ['online', 'group'].includes(s.target && s.target.kind) ? s.target.kind : 'online', group: str(s.target && s.target.group, 40) },
         lastRun: str(s.lastRun, 20),
@@ -912,6 +951,7 @@ async function api(req, res, url) {
     }
     return send(res, 200, { schedules: state.schedules });
   }
+  if (p === '/api/maint' || p.startsWith('/api/maint/')) return maint.api(p, req, res, url);
   if (p === '/api/class' || p.startsWith('/api/class/')) return classApi(p, req, res, url);
   if (p === '/api/packages') {
     return send(res, 200, { packages: Object.values(state.packages).sort((a, b) => b.at - a.at) });
@@ -1299,12 +1339,12 @@ function isNewerVer(remote, local) {
   if (!l.pre && r.pre) return false;
   return r.pre > l.pre;
 }
-function httpsGetText(targetUrl, redirects = 3) {
+function httpsGetText(targetUrl, redirects = 3, max = 512 * 1024) {
   return new Promise((resolve, reject) => {
     const req = https.get(targetUrl, { headers: { 'User-Agent': 'PCWatch-Server' }, timeout: 15000 }, (res) => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
         res.resume();
-        return httpsGetText(res.headers.location, redirects - 1).then(resolve, reject);
+        return httpsGetText(res.headers.location, redirects - 1, max).then(resolve, reject);
       }
       if (res.statusCode < 200 || res.statusCode >= 300) {
         res.resume();
@@ -1312,7 +1352,7 @@ function httpsGetText(targetUrl, redirects = 3) {
       }
       let data = '';
       res.setEncoding('utf8');
-      res.on('data', (c) => { data += c; if (data.length > 512 * 1024) { req.destroy(); reject(new Error('response too large')); } });
+      res.on('data', (c) => { data += c; if (data.length > max) { req.destroy(); reject(new Error('response too large')); } });
       res.on('end', () => resolve(data));
     });
     req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
