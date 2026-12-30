@@ -126,6 +126,9 @@ input[type=time]{border:1px solid #dde3ef;border-radius:var(--r2);padding:7px 10
 .sticky{background:#fff9d6}.sticky textarea{width:100%;border:1px solid #e5d98a;border-radius:var(--r2);padding:10px 13px;font:inherit;background:#fffdf0;color:var(--ink);margin:8px 0;resize:vertical}
 .dbg pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;max-height:420px;overflow:auto;margin:8px 0}
 .dbg{border-bottom:1px solid var(--line);padding:12px 0}.dbg:last-child{border-bottom:0}
+.tpbox{overflow-x:auto;margin:14px 0 8px}.tpbox svg{display:block}.tpbox g[data-z],.tpbox g[data-p]{cursor:pointer}.tpbox g[data-z]:focus-visible rect:first-child{stroke:#4f46e5;stroke-width:3}
+.tpkey{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}.tpkey i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px}
+.tpinfo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px 18px;margin:12px 0}.tpinfo b{display:block;overflow-wrap:anywhere}
 .mtabs{margin-bottom:14px}
 .mform{display:grid;gap:14px;margin:16px 0}.mform[hidden]{display:none}
 .mform label,.mgrid label{display:block;font-weight:600}
@@ -328,6 +331,7 @@ dl{grid-template-columns:92px 1fr}
     <div class="grp">監控</div>
     <button data-view="pcs" class="on"><span class="ni">🖥️</span>電腦</button>
     <button data-view="wall"><span class="ni">🖼️</span>畫面牆</button>
+    <button data-view="topo"><span class="ni">🌐</span>拓樸</button>
     <button data-view="alerts"><span class="ni">🔔</span>警示<span class="badge" id="abadge" hidden></span></button>
     <div class="grp">管理</div>
     <button data-view="class"><span class="ni">🏫</span>教室</button>
@@ -592,6 +596,14 @@ dl{grid-template-columns:92px 1fr}
       <div id="evList"></div>
     </div>
   </section>
+  <section id="v-topo" hidden>
+    <div class="panel">
+      <div class="clsrow"><div class="clsrow" role="group" aria-label="排列方式"><button class="chip on" data-tm="net">依網路</button><button class="chip" data-tm="group">依教室</button></div><span style="flex:1"></span><button id="tpPng">下載圖片</button></div>
+      <div id="tpBox" class="tpbox"></div>
+      <div class="tpkey"><span><i style="background:#22c55e"></i>在線</span><span><i style="background:#cbd5e1"></i>離線</span><span><i style="background:#f59e0b"></i>要注意</span><span class="muted">一格是一台電腦，點區塊看細節</span></div>
+    </div>
+    <div class="panel" id="tpDet" hidden></div>
+  </section>
   <section id="v-backup" hidden>
     <div class="panel">
       <h3>備份</h3>
@@ -738,7 +750,7 @@ let view = 'pcs';
 $$('nav button').forEach((b) => (b.onclick = () => {
   view = b.dataset.view;
   $$('nav button').forEach((x) => x.classList.toggle('on', x === b));
-  for (const v of ['pcs', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'backup', 'debug', 'setup']) $('#v-' + v).hidden = v !== view;
+  for (const v of ['pcs', 'topo', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'backup', 'debug', 'setup']) $('#v-' + v).hidden = v !== view;
   if (view === 'alerts') loadAlerts();
   if (view === 'bl') loadBl();
   if (view === 'setup') loadSetup();
@@ -750,6 +762,7 @@ $$('nav button').forEach((b) => (b.onclick = () => {
   if (view === 'stats') loadStats();
   if (view === 'backup') loadBackup();
   if (view === 'debug') loadDebug();
+  if (view === 'topo') { tpFit = true; loadTopo(); }
 }));
 
 // ---------- 電腦清單 ----------
@@ -1328,6 +1341,80 @@ function loadDeploy() {
   if (opts.some((o) => o.v === cur)) $('#depTarget').value = cur;
   loadPkgs();
 }
+// ---------- 拓樸 ----------
+let TP = null, tpMode = 'net', tpSel = '', tpTimer = null, tpFit = false, tpW = 0;
+const tpCut = (t, n) => { let w = 0, o = ''; for (const c of t) { w += c.charCodeAt(0) > 255 ? 2 : 1; if (w > n) return o + '…'; o += c; } return o; };
+const tpZName = (z) => z.name || (z.sub ? z.sub.replace(/\.0\/24$/, '.x') : '位置不明');
+const tpPName = (p) => (p ? TP.pubs[p] || '分享器' : '同一個內網');
+const tpWarn = (x) => x.slow || x.clash;
+async function loadTopo() {
+  clearTimeout(tpTimer);
+  try { TP = await api('/api/topo'); } catch { return; }
+  tpDraw(); tpDetail();
+  if (view === 'topo') tpTimer = setTimeout(loadTopo, 10000);
+}
+// 第二層：依網路＝對外 IP；依教室＝群組，底下放它用到的網段
+function tpTree() {
+  const m = new Map(), put = (k, name, sub, key, z) => { if (!m.has(k)) m.set(k, { k, name, sub, key, zs: [] }); m.get(k).zs.push(z); };
+  for (const z of TP.zones) {
+    if (tpMode === 'net') put(z.pub, tpPName(z.pub), z.pub || '直接連到伺服器', z.pub ? 'p|' + z.pub : '', z);
+    else for (const g of [...new Set(z.pcs.map((x) => x.group))]) { const pcs = z.pcs.filter((x) => x.group === g); put(g, g || '未分組', '', '', { ...z, pcs, on: pcs.filter((x) => x.on).length, down: z.down, warn: pcs.filter(tpWarn).length, g }); }
+  }
+  return [...m.values()].sort((a, b) => (a.k ? 0 : 1) - (b.k ? 0 : 1) || a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }));
+}
+function tpDraw() {
+  const box = $('#tpBox'), avail = Math.max(240, box.clientWidth), narrow = avail < 720, T = tpTree();
+  const X1 = narrow ? 18 : 230, X2 = narrow ? 36 : 480, W1 = narrow ? avail - X1 - 2 : 200, W2 = avail - X2 - 2, GAP = 14;
+  const per = Math.max(8, Math.floor((W2 - 28) / 16)), font = 'font-family="system-ui,-apple-system,Microsoft JhengHei,sans-serif"';
+  const cards = [], lines = []; let y = narrow ? 84 : 10;
+  const txt = (x, yy, t, o = {}) => `<text x="${x}" y="${yy}" ${font} font-size="${o.s || 13}" font-weight="${o.b ? 700 : 400}" fill="${o.c || '#64748b'}"${o.a ? ` text-anchor="${o.a}"` : ''}>${esc(t)}</text>`;
+  const mids = [];
+  for (const p of T) {
+    const top = y; if (narrow) y += 58;
+    const zy = [];
+    for (const z of p.zs) {
+      const rows = Math.ceil(Math.min(z.pcs.length, per * 8) / per), h = 62 + rows * 16 + (z.pcs.length > per * 8 ? 16 : 0), c = z.down ? ['#fef2f2', '#ef4444'] : z.on ? ['#ffffff', '#c7d2fe'] : ['#f8fafc', '#cbd5e1'];
+      const wl = z.pcs.filter((x) => x.wifi === true).length, st = z.down ? '可能斷網' : z.on ? '' : '全部關機', id = z.z + (z.g !== undefined ? '#' + z.g : '');
+      let g = `<g data-z="${esc(id)}" tabindex="0" role="button" aria-label="${esc(tpZName(z))}，在線 ${z.on}，共 ${z.pcs.length} 台"><rect x="${X2}" y="${y}" width="${W2}" height="${h}" rx="12" fill="${c[0]}" stroke="${tpSel === id ? '#4f46e5' : c[1]}" stroke-width="${tpSel === id ? 2.5 : 1.2}"${z.down ? ' stroke-dasharray="6 4"' : ''}/>`;
+      g += txt(X2 + 14, y + 23, tpCut(tpZName(z), Math.floor((W2 - 130) / 8)), { b: 1, s: 14, c: '#0f172a' }) + txt(X2 + W2 - 14, y + 23, `${st ? st + '　' : ''}${z.on}／${z.pcs.length} 台`, { b: 1, a: 'end', c: z.down ? '#b91c1c' : '#334155' });
+      g += txt(X2 + 14, y + 42, tpCut([z.name ? z.sub : '', z.gw ? '閘道 ' + z.gw : '', wl ? `無線 ${wl} 台` : '', z.warn ? `要注意 ${z.warn} 台` : ''].filter(Boolean).join('　') || ' ', Math.floor((W2 - 28) / 6.6)), { s: 12, c: z.warn ? '#b45309' : '#64748b' });
+      z.pcs.slice(0, per * 8).forEach((x, i) => { g += `<rect x="${X2 + 14 + (i % per) * 16}" y="${y + 52 + Math.floor(i / per) * 16}" width="12" height="12" rx="${x.wifi === true ? 6 : 3}" fill="${tpWarn(x) ? '#f59e0b' : x.on ? '#22c55e' : '#cbd5e1'}"><title>${esc(x.name)}${x.on ? '' : '（離線）'}</title></rect>`; });
+      if (z.pcs.length > per * 8) g += txt(X2 + 14, y + h - 8, `還有 ${z.pcs.length - per * 8} 台，點開看全部`, { s: 12 });
+      cards.push(g + '</g>'); zy.push(y + h / 2); y += h + GAP;
+    }
+    const mid = narrow ? top + 23 : (zy[0] + zy[zy.length - 1]) / 2, on = p.zs.reduce((a, z) => a + z.on, 0), all = p.zs.reduce((a, z) => a + z.pcs.length, 0), py = mid - 23;
+    cards.push(`<g ${p.key ? `data-p="${esc(p.key)}" tabindex="0" role="button" aria-label="${esc(p.name)}，按一下改名"` : ''}><rect x="${X1}" y="${py}" width="${W1}" height="46" rx="10" fill="#eef2ff" stroke="#a5b4fc"/>${txt(X1 + 12, py + 19, tpCut(p.name, Math.floor((W1 - 70) / 7.5)), { b: 1, s: 13.5, c: '#312e81' })}${txt(X1 + W1 - 12, py + 19, `${on}／${all}`, { a: 'end', b: 1, c: '#4338ca' })}${txt(X1 + 12, py + 36, tpCut(p.sub || `${p.zs.length} 個網段`, 26), { s: 12, c: '#6366f1' })}</g>`);
+    const x0 = narrow ? X1 + 9 : X1 + W1 + 25, y0 = narrow ? mid + 23 : Math.min(mid, zy[0]), y1 = narrow ? zy[zy.length - 1] : Math.max(mid, zy[zy.length - 1]);
+    lines.push(`<path d="${narrow ? '' : `M${X1 + W1} ${mid}H${x0}`}M${x0} ${y0}V${y1}" fill="none" stroke="#a5b4fc" stroke-width="1.5"/>`);
+    zy.forEach((v, i) => lines.push(`<path d="M${x0} ${v}H${X2}" fill="none" stroke="${p.zs[i].down ? '#ef4444' : '#a5b4fc'}" stroke-width="1.5"${p.zs[i].down ? ' stroke-dasharray="5 4"' : ''}/>`));
+    mids.push(mid); y += narrow ? 10 : 8;
+  }
+  const H = Math.max(y, narrow ? 100 : 90), sy = narrow ? 34 : mids.length ? (mids[0] + mids[mids.length - 1]) / 2 : 45, SW = narrow ? Math.min(240, avail - 4) : 180;
+  for (const v of mids) lines.unshift(narrow ? `<path d="M9 ${sy + 27}V${v}H${X1}" fill="none" stroke="#a5b4fc" stroke-width="1.5"/>` : `<path d="M${SW + 2} ${sy}H${SW + 27}V${v}H${X1}" fill="none" stroke="#a5b4fc" stroke-width="1.5"/>`);
+  const on = TP.zones.reduce((a, z) => a + z.on, 0), all = TP.zones.reduce((a, z) => a + z.pcs.length, 0);
+  cards.push(`<rect x="2" y="${sy - 27}" width="${SW}" height="54" rx="12" fill="#4f46e5"/>${txt(16, sy - 5, 'PCWatch 伺服器', { b: 1, s: 14, c: '#ffffff' })}${txt(16, sy + 14, `在線 ${on}／${all} 台`, { s: 12, c: '#e0e7ff' })}`);
+  tpW = avail; box.innerHTML = T.length ? `<svg xmlns="http://www.w3.org/2000/svg" width="${avail}" height="${H}" viewBox="0 0 ${avail} ${H}">${lines.join('')}${cards.join('')}</svg>` : '<p class="muted">還沒有電腦連上來</p>';
+}
+function tpDetail() {
+  const [zk, g] = tpSel.split('#'), z = TP.zones.find((x) => x.z === zk), D = $('#tpDet'); D.hidden = !z; if (!z) return;
+  if (D.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+  const pcs = z.pcs.filter((x) => g === undefined || x.group === g), slow = pcs.filter((x) => x.slow), cl = pcs.filter((x) => x.clash), sum = (f) => pcs.reduce((a, x) => a + f(x), 0), info = (k, v) => `<div><span class="muted">${k}</span><b>${esc(v || '—')}</b></div>`;
+  D.innerHTML = `<div class="clsrow"><h3 style="margin:0">${esc(tpZName(z))}</h3><button class="mini" id="tpRen">改名稱</button></div>
+    <div class="tpinfo">${info('對外 IP', z.pub || '沒有經過分享器')}${info('網段', z.sub)}${info('閘道', z.gw)}${info('閘道 MAC', z.gwMac)}${info('DNS', z.dns)}${info('目前流量', `↓ ${fmtB(sum((x) => x.rx))}　↑ ${fmtB(sum((x) => x.tx))}`)}</div>
+    ${z.down ? '<div class="wbar">這一區的電腦幾乎同時離線，可能是分享器或網路線的問題</div>' : ''}${cl.length ? `<div class="wbar">IP 重複：${cl.map((x) => esc(x.name + ' ' + x.ip)).join('、')}</div>` : ''}${slow.length ? `<div class="wbar">網路線只跑 100 Mbps 以下：${slow.map((x) => esc(x.name)).join('、')}。可能是線材、接頭或交換器太舊</div>` : ''}
+    <div class="mtbl"><table><tr><th>電腦</th><th>連線方式</th><th>IP</th><th>MAC</th><th>到伺服器</th><th>流量</th><th>換過位置</th></tr>${pcs.map((x) => `<tr><td><button class="mini" data-pc="${x.id}">${esc(x.name)}</button>${x.laptop ? ' <span class="muted">筆電</span>' : ''}${x.on ? '' : `<div class="muted">離線，${ago(x.last)}</div>`}</td><td>${x.wifi === true ? '無線' : x.wifi === false ? '有線' : '—'} <span class="${x.slow ? 'low' : 'muted'}">${esc(x.speed)}</span></td><td>${esc(x.ip)} <span class="muted">${x.dhcp === true ? '自動' : x.dhcp === false ? '固定' : ''}</span></td><td class="muted">${esc(x.mac)}</td><td>${x.rtt == null ? '—' : x.rtt + ' ms'}</td><td class="muted">${x.on ? `↓ ${fmtB(x.rx)} ↑ ${fmtB(x.tx)}` : ''}</td><td class="muted">${x.prev ? `${new Date(x.prev.at).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' })} 從 ${esc(x.prev.name)}` : ''}</td></tr>`).join('')}</table></div>`;
+}
+async function tpRename(key, old) { const n = prompt('要叫什麼名字？（例：三樓電腦教室。留空＝恢復原本的）', old || ''); if (n === null) return; try { await api('/api/topo/name', { key, name: n }); loadTopo(); } catch (e) { toast('失敗：' + e.message); } }
+$('#tpBox').onclick = (e) => { const z = e.target.closest('[data-z]'), p = e.target.closest('[data-p]'); if (z) { tpSel = tpSel === z.dataset.z ? '' : z.dataset.z; tpDraw(); tpDetail(); if (tpSel) $('#tpDet').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } else if (p) tpRename(p.dataset.p, TP.pubs[p.dataset.p.slice(2)]); };
+$('#tpBox').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { const g = e.target.closest('[data-z],[data-p]'); if (g) { e.preventDefault(); g.dispatchEvent(new MouseEvent('click', { bubbles: true })); } } };
+$('#tpDet').onclick = (e) => { if (e.target.id === 'tpRen') { const z = TP.zones.find((x) => x.z === tpSel.split('#')[0]); tpRename(z.z, z.name); } const b = e.target.closest('[data-pc]'); if (b) openDrawer(b.dataset.pc); };
+$$('[data-tm]').forEach((b) => (b.onclick = () => { tpMode = b.dataset.tm; tpSel = ''; $$('[data-tm]').forEach((x) => x.classList.toggle('on', x === b)); if (TP) { tpDraw(); tpDetail(); } }));
+addEventListener('resize', () => { if (view === 'topo' && TP && Math.abs($('#tpBox').clientWidth - tpW) > 4) tpDraw(); });
+$('#tpPng').onclick = () => {
+  const v = $('#tpBox svg'); if (!v) return; const w = +v.getAttribute('width') + 40, h = +v.getAttribute('height') + 40, im = new Image();
+  im.onload = () => { const k = Math.min(2, 8000 / Math.max(w, h)), c = document.createElement('canvas'); c.width = w * k; c.height = h * k; const x = c.getContext('2d'); x.scale(k, k); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(im, 20, 20); c.toBlob((bl) => { const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = `PCWatch-topology-${new Date().toLocaleDateString('sv')}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }); };
+  im.onerror = () => toast('圖片產生失敗'); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(v));
+};
 // ---------- 除錯 ----------
 let DB = null, dbTimer = null;
 async function loadDebug() {

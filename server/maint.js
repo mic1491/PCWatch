@@ -202,7 +202,7 @@ module.exports = function maint(ctx) {
   function netOf(m) {
     const st = (live.get(m.id) || {}).stat || {}, nics = nicsOf(m), has = (n, ip) => ip && String(n.ip || '').split(/[,\s]+/).includes(ip);
     const n = nics.find((x) => has(x, st.lan)) || nics.find((x) => has(x, m.lastIp)) || nics.find((x) => x.ip && x.gw) || nics.find((x) => x.ip) || nics[0] || {};
-    return { mac: normMac(n.mac), ip: str(st.lan || String(n.ip || '').split(',')[0] || m.lastIp, 20), prefix: +n.prefix || 0, gw: str(n.gw, 20), dns: str(n.dns, 80), dhcp: n.dhcp };
+    return { mac: normMac(n.mac), ip: str(st.lan || String(n.ip || '').split(',')[0] || m.lastIp, 20), prefix: +n.prefix || 0, gw: str(n.gw, 20), dns: str(n.dns, 80), dhcp: n.dhcp, gwMac: normMac(n.gwMac), wifi: n.wifi, speed: str(n.speed, 20) };
   }
   const maskOf = (p) => (p >= 1 && p <= 32 ? [0, 1, 2, 3].map((i) => 256 - 2 ** (8 - Math.max(0, Math.min(8, p - i * 8)))).join('.') : '');
   function prefixOf(v) {
@@ -538,5 +538,5 @@ module.exports = function maint(ctx) {
     if (action === 'clean') start('clean', ids, { opts: S.clean, idleMin: S.clean.idleMin }, who);
     if (action === 'scan') { start('sw-scan', ids, {}, who); start('wu-scan', ids, {}, who); }
   }
-  return { api, keepFiles, onData, onSync, onGone, sweep, argsFor, takeSecret, hasSecret, scheduled, OPS, file: (fid) => S.files[fid], usbOn: () => S.usb.on };
+  return { api, netOf, keepFiles, onData, onSync, onGone, sweep, argsFor, takeSecret, hasSecret, scheduled, OPS, file: (fid) => S.files[fid], usbOn: () => S.usb.on };
 };

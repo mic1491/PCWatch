@@ -462,6 +462,8 @@ const maint = require('./maint.js')({
   trackCid: (cid, mid) => classCids.set(cid, { job: null, mid }),
 });
 
+const topo = require('./topo.js')({ state, live, send, readJson, str, ONLINE_MS, touch: () => { dirty = true; }, netOf: (m) => maint.netOf(m), clientOf: (m) => (live.get(m.id) || {}).ip || m.lastIp || '' });
+
 // ---------- 自動化：目標電腦 ----------
 function targetIds(target) {
   const now = Date.now();
@@ -580,6 +582,7 @@ async function agentSync(req, res) {
     }
   }
 
+  try { if (b.inv) topo.onSync(m); } catch (e) { console.error('拓樸資料處理失敗', e.message); }
   try { maint.onSync(m, b); } catch (e) { console.error('維護資料處理失敗', e.message); }
   if (Array.isArray(b.events)) {
     for (const e of b.events.slice(0, 10)) {
@@ -974,6 +977,7 @@ async function api(req, res, url) {
     }
     return send(res, 200, { schedules: state.schedules });
   }
+  if (p === '/api/topo' || p.startsWith('/api/topo/')) return topo.api(p, req, res);
   if (p === '/api/debug' || p.startsWith('/api/debug/')) return debug.api(p, req, res);
   if (p === '/api/backup' || p.startsWith('/api/backup/')) return backup.api(p, req, res, url);
   if (p === '/api/maint' || p.startsWith('/api/maint/')) return maint.api(p, req, res, url);

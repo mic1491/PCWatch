@@ -74,8 +74,11 @@ function Get-Inventory {
         $ips = @($ia | ForEach-Object { $_.IPAddress })
         $gw = [string](Get-NetRoute -InterfaceIndex $_.ifIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Select-Object -First 1).NextHop
         $dns = @((Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses) -join ' '
+        # 閘道的網卡位址：兩台分享器用一樣的網段時，靠它分得出來
+        $gm = ''; if ($gw) { $gm = [string](Get-NetNeighbor -InterfaceIndex $_.ifIndex -IPAddress $gw -ErrorAction SilentlyContinue | Where-Object { $_.LinkLayerAddress -notmatch '^(00-?)+$' } | Select-Object -First 1).LinkLayerAddress }
+        $wifi = ([int]$_.NdisPhysicalMedium -in 1, 9)
         $dhcp = ([string](Get-NetIPInterface -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).Dhcp -eq 'Enabled')
-        @{ name = $_.Name; desc = $_.InterfaceDescription; mac = $_.MacAddress; status = [string]$_.Status; speed = [string]$_.LinkSpeed; ip = ($ips -join ', '); prefix = [int]($ia | Select-Object -First 1).PrefixLength; gw = $gw; dns = $dns; dhcp = $dhcp }
+        @{ name = $_.Name; desc = $_.InterfaceDescription; mac = $_.MacAddress; status = [string]$_.Status; speed = [string]$_.LinkSpeed; ip = ($ips -join ', '); prefix = [int]($ia | Select-Object -First 1).PrefixLength; gw = $gw; dns = $dns; dhcp = $dhcp; gwMac = $gm; wifi = $wifi }
     })
     $gpu = @(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name })
 
@@ -138,6 +141,7 @@ function Get-Inventory {
         domain  = [string]$cs.Domain
         maker   = [string]$cs.Manufacturer
         model   = [string]$cs.Model
+        laptop  = ([int]$cs.PCSystemType -eq 2 -or [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue))
         serial  = [string]$bios.SerialNumber
         os      = [string]$os.Caption
         ver     = [string]$ver
@@ -173,6 +177,21 @@ function Get-LanIp {
         return $u.Client.LocalEndPoint.Address.ToString()
     } catch { return '' } finally { if ($u) { $u.Close() } }
 }
+# 連到伺服器要多久（毫秒），一分鐘量一次
+$script:rtt = $null
+$script:rttAt = [datetime]::MinValue
+function Get-ServerRtt {
+    if (((Get-Date) - $script:rttAt).TotalSeconds -lt 60) { return $script:rtt }
+    $script:rttAt = Get-Date; $script:rtt = $null
+    $c = New-Object Net.Sockets.TcpClient
+    try {
+        $u = [Uri]$Server; $w = [Diagnostics.Stopwatch]::StartNew()
+        $a = $c.BeginConnect($u.DnsSafeHost, $u.Port, $null, $null)
+        if ($a.AsyncWaitHandle.WaitOne(1500)) { $c.EndConnect($a); $script:rtt = [math]::Round($w.Elapsed.TotalMilliseconds, 1) }
+    } catch {} finally { $c.Close() }
+    return $script:rtt
+}
+
 function Get-Stat {
     $os = Get-CimInstance Win32_OperatingSystem
     $load = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
@@ -188,6 +207,7 @@ function Get-Stat {
         memUsed  = [math]::Round(($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) / 1024)
         user     = $user
         lan      = Get-LanIp
+        rtt      = Get-ServerRtt
         uptimeH  = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 1)
     }
 }
@@ -1119,7 +1139,12 @@ while ($true) {
 
         # 送出成功才清掉
         if ($body.inv) { $lastInv = $now; $script:needInv = $false }
-        if ($body.stat) { $lastStat = $now }
+        if ($body.stat) {
+            $lastStat = $now
+            # 換網路（筆電換地方、改 IP）就重新盤點，拓樸圖才會跟著變
+            if ($script:lastLan -and [string]$body.stat.lan -and [string]$body.stat.lan -ne $script:lastLan) { $script:needInv = $true }
+            if ([string]$body.stat.lan) { $script:lastLan = [string]$body.stat.lan }
+        }
         if ($body.procs) { $lastProcs = $now }
         $results.Clear(); $hits.Clear(); $helps.Clear(); $events.Clear(); $usbUse.Clear()
         $script:usbOn = [bool]$resp.usb
