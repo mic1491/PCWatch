@@ -579,6 +579,201 @@ function Invoke-NetSet($a) {
     return @{ ok = $true; msg = ($done -join '；'); data = $d }
 }
 
+# ---------- 本機帳號 ----------
+$AdminSid = 'S-1-5-32-544'; $UserSid = 'S-1-5-32-545'
+function Get-GroupName($sid) { return ((New-Object Security.Principal.SecurityIdentifier $sid).Translate([Security.Principal.NTAccount]).Value -split '\\')[-1] }
+# 不用 Get-LocalGroupMember：群組裡有已刪除的帳號時它會整個失敗
+function Get-AdminSids {
+    $g = [ADSI]"WinNT://$env:COMPUTERNAME/$(Get-GroupName $AdminSid),group"
+    foreach ($m in @($g.psbase.Invoke('Members'))) {
+        $b = [byte[]]$m.GetType().InvokeMember('objectSid', 'GetProperty', $null, $m, $null)
+        (New-Object Security.Principal.SecurityIdentifier $b, 0).Value
+    }
+}
+function Get-Accounts {
+    $adm = @(Get-AdminSids)
+    foreach ($u in @(Get-LocalUser -ErrorAction Stop)) {
+        $sid = [string]$u.SID
+        if ($sid -match '-(501|503|504)$') { continue }   # 來賓、預設、WDAG：系統內建
+        @{ n = [string]$u.Name; on = [bool]$u.Enabled; adm = ($adm -contains $sid); sid = $sid; last = $(if ($u.LastLogon) { $u.LastLogon.ToString('yyyy-MM-dd') } else { '' }) }
+    }
+}
+function Get-AcctData { return @{ accounts = @(Get-Accounts | ForEach-Object { @{ n = $_.n; on = $_.on; adm = $_.adm; last = $_.last } }) } }
+# 密碼不放在工作檔裡，執行當下才向伺服器拿，只能拿一次
+function Get-Secret($cid) {
+    try { $s = [string](Invoke-RestMethod -Uri "$Server/api/agent/secret?cid=$cid" -Headers @{ 'X-Agent-Key' = $Key } -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop).pw } catch { $s = '' }
+    if (-not $s) { throw '密碼沒有保留，請重新送出' }
+    return (ConvertTo-SecureString $s -AsPlainText -Force)
+}
+function Invoke-Acct($a) {
+    $n = [string]$a.name
+    $all = @(Get-Accounts)
+    $me = @($all | Where-Object { $_.n -eq $n }) | Select-Object -First 1
+    if ($a.op -eq 'acct-add') {
+        if ($me) { return @{ ok = $false; msg = "這台已經有「$n」，要換密碼請用「改密碼」"; data = (Get-AcctData) } }
+        $x = @{ Name = $n; Password = (Get-Secret $a.cid); ErrorAction = 'Stop'; AccountNeverExpires = $true }
+        if ($a.fixed) { $x.PasswordNeverExpires = $true; $x.UserMayNotChangePassword = $true }
+        New-LocalUser @x | Out-Null
+        # 新帳號預設不屬於任何群組，要放進 Users 才能登入
+        Add-LocalGroupMember -SID $UserSid -Member $n -ErrorAction Stop
+        return @{ ok = $true; msg = "已新增「$n」（一般使用者）"; data = (Get-AcctData) }
+    }
+    if (-not $me) { return @{ ok = $false; msg = "這台沒有「$n」這個帳號"; data = (Get-AcctData) } }
+    $others = @($all | Where-Object { $_.adm -and $_.on -and $_.n -ne $n }).Count
+    if ($a.op -in 'acct-off', 'acct-demote' -and $me.adm -and $me.on -and -not $others) { return @{ ok = $false; msg = "「$n」是這台唯一可用的管理員，沒有更改"; data = (Get-AcctData) } }
+    $m = switch ([string]$a.op) {
+        'acct-pass' { Set-LocalUser -Name $n -Password (Get-Secret $a.cid) -ErrorAction Stop; "已更改「$n」的密碼" }
+        'acct-off' { Disable-LocalUser -Name $n -ErrorAction Stop; "已停用「$n」" }
+        'acct-on' { Enable-LocalUser -Name $n -ErrorAction Stop; "已啟用「$n」" }
+        'acct-demote' {
+            if (-not $me.adm) { "「$n」本來就是一般使用者" }
+            else {
+                try { Add-LocalGroupMember -SID $UserSid -Member $n -ErrorAction Stop } catch { if ($_.FullyQualifiedErrorId -notmatch 'MemberExists') { throw } }
+                Remove-LocalGroupMember -SID $AdminSid -Member $n -ErrorAction Stop
+                "「$n」改成一般使用者，重新登入後生效"
+            }
+        }
+    }
+    return @{ ok = $true; msg = $m; data = (Get-AcctData) }
+}
+
+# ---------- 軟體限制（AppLocker） ----------
+$LockBackup = Join-Path $MaintDir 'applocker-backup.xml'
+$LockTask = 'PCWatch Unlock'
+$NoPolicy = '<AppLockerPolicy Version="1"><RuleCollection Type="Appx" EnforcementMode="NotConfigured" /><RuleCollection Type="Dll" EnforcementMode="NotConfigured" /><RuleCollection Type="Exe" EnforcementMode="NotConfigured" /><RuleCollection Type="Msi" EnforcementMode="NotConfigured" /><RuleCollection Type="Script" EnforcementMode="NotConfigured" /></AppLockerPolicy>'
+$StoreApps = 'Microsoft.WindowsStore', 'Microsoft.GamingApp', 'Microsoft.XboxApp', 'Microsoft.MicrosoftSolitaireCollection'
+
+function Get-LnkTarget($p) { return [string](New-Object -ComObject WScript.Shell).CreateShortcut($p).TargetPath }
+# 把「軟體名稱、捷徑或路徑」換成 AppLocker 要放行的路徑。通常放行整個安裝資料夾，因為軟體常會再叫起旁邊的程式
+function Resolve-Allow([string]$t) {
+    $t = [Environment]::ExpandEnvironmentVariables($t.Trim().Trim('"'))
+    if ($t -match '\\\*$') { $exe = ''; $dir = $t -replace '\\\*$', '' }
+    else {
+        $x = Resolve-OpenTarget $t ''
+        $exe = if ($x.arg) { $x.arg.Trim('"') } else { $x.exe }
+        if ($exe -like '*.lnk') { $exe = Get-LnkTarget $exe }
+        if ($exe -notlike '*.exe') { throw "「$t」不是程式" }
+        $dir = $exe -replace '\\[^\\]+$', ''
+    }
+    # 太大的範圍不能整個放行
+    if ($dir -match '^[A-Za-z]:$' -or $dir -match '(?i)^[A-Z]:\\(Windows|Program Files|Program Files \(x86\)|Users|ProgramData)(\\System32|\\SysWOW64|\\Common Files|\\[^\\]+\\(Desktop|Downloads|Documents))?$' -or $dir -match '(?i)^[A-Z]:\\Users\\[^\\]+$') {
+        if ($exe) { return $exe }
+        throw "「$t」範圍太大，不能整個放行"
+    }
+    return "$dir\*"
+}
+function New-LockXml([string]$mode, [bool]$audit, $allow, [bool]$noStore, $appx, $adminSids) {
+    $em = if ($audit) { 'AuditOnly' } else { 'Enabled' }
+    $esc = { param($s) [Security.SecurityElement]::Escape($s) }
+    $path = { param($name, $sid, $p, $ex)
+        $e = if ($ex) { '<Exceptions>' + (@($ex | ForEach-Object { "<FilePathCondition Path=`"$(& $esc $_)`" />" }) -join '') + '</Exceptions>' } else { '' }
+        "<FilePathRule Id=`"$([guid]::NewGuid())`" Name=`"$(& $esc $name)`" Description=`"`" UserOrGroupSid=`"$sid`" Action=`"Allow`"><Conditions><FilePathCondition Path=`"$(& $esc $p)`" /></Conditions>$e</FilePathRule>" }
+    $pub = { param($name, $sid, $pn, $prod, $ex)
+        $c = { param($a, $b) "<FilePublisherCondition PublisherName=`"$(& $esc $a)`" ProductName=`"$(& $esc $b)`" BinaryName=`"*`"><BinaryVersionRange LowSection=`"0.0.0.0`" HighSection=`"*`" /></FilePublisherCondition>" }
+        $e = if ($ex) { '<Exceptions>' + (@($ex | ForEach-Object { & $c $ms $_ }) -join '') + '</Exceptions>' } else { '' }
+        "<FilePublisherRule Id=`"$([guid]::NewGuid())`" Name=`"$(& $esc $name)`" Description=`"`" UserOrGroupSid=`"$sid`" Action=`"Allow`"><Conditions>$(& $c $pn $prod)</Conditions>$e</FilePublisherRule>" }
+    $ms = 'CN=MICROSOFT CORPORATION, O=MICROSOFT CORPORATION, L=REDMOND, S=WASHINGTON, C=US'
+    $win = 'CN=MICROSOFT WINDOWS, O=MICROSOFT CORPORATION, L=REDMOND, S=WASHINGTON, C=US'
+    $every = 'S-1-1-0'
+    # Windows 底下學生也能寫入的地方不放行，免得把遊戲丟進去執行
+    $holes = '%WINDIR%\Temp\*', '%WINDIR%\Tasks\*', '%WINDIR%\tracing\*', '%WINDIR%\Registration\CRMLog\*', '%SYSTEM32%\Tasks\*', '%SYSTEM32%\spool\drivers\color\*', '%SYSTEM32%\spool\PRINTERS\*', '%SYSTEM32%\spool\SERVERS\*', '%SYSTEM32%\Microsoft\Crypto\RSA\MachineKeys\*', '%SYSTEM32%\com\dmp\*'
+    # 系統服務與管理員一律放行。管理員平常的程式沒有提升權限，光寫「管理員群組」不夠，所以每個管理員帳號各寫一條
+    $free = @('S-1-5-18', 'S-1-5-19', 'S-1-5-20', $AdminSid) + @($adminSids | Where-Object { $_ }) | Select-Object -Unique
+    $exe = @($free | ForEach-Object { & $path "全部放行 $_" $_ '*' })
+    $exe += & $path 'Windows' $every '%WINDIR%\*' $holes
+    $exe += & $path 'Windows Defender' $every '%OSDRIVE%\ProgramData\Microsoft\Windows Defender\*'
+    if ($mode -eq 'strict') { foreach ($p in '%PROGRAMFILES%\Microsoft\EdgeWebView\*', '%PROGRAMFILES%\uvnc bvba\*', '%PROGRAMFILES%\Common Files\microsoft shared\*') { $exe += & $path '必要元件' $every $p } }
+    else { $exe += & $path '已安裝的軟體' $every '%PROGRAMFILES%\*' }
+    foreach ($p in @($allow | Where-Object { $_ })) { $exe += & $path '另外放行' $every $p }
+    $msi = @($free | ForEach-Object { & $path "全部放行 $_" $_ '*' }) + (& $path '已安裝軟體的修復' $every '%WINDIR%\Installer\*')
+    # 有限制 .exe 時，商店類的程式如果沒寫規則會全部打不開（包括開始功能表），所以一定要寫
+    $ax = @($free | ForEach-Object { & $pub "全部放行 $_" $_ '*' '*' })
+    if ($mode -eq 'strict') { $ax += & $pub 'Windows 內建' $every $win '*'; foreach ($p in @($appx | Where-Object { $_ })) { $ax += & $pub $p $every $ms $p } }
+    else { $ax += & $pub '內建與商店程式' $every '*' '*' $(if ($noStore) { $StoreApps }) }
+    return "<AppLockerPolicy Version=`"1`"><RuleCollection Type=`"Exe`" EnforcementMode=`"$em`">$($exe -join '')</RuleCollection><RuleCollection Type=`"Msi`" EnforcementMode=`"$em`">$($msi -join '')</RuleCollection><RuleCollection Type=`"Appx`" EnforcementMode=`"$em`">$($ax -join '')</RuleCollection></AppLockerPolicy>"
+}
+function Set-LockPolicy($file) { Set-AppLockerPolicy -XmlPolicy $file -ErrorAction Stop }
+function Start-LockService {
+    & sc.exe config AppIDSvc start= auto | Out-Null   # 這個服務受保護，Set-Service 會被拒絕
+    Start-Service AppIDSvc -ErrorAction SilentlyContinue
+    if ([string](Get-Service AppIDSvc -ErrorAction Stop).Status -ne 'Running') { throw 'Windows 的應用程式識別服務沒有啟動，限制不會生效' }
+}
+# 套用前先問 Windows：照這份規則，重要的程式打不打得開
+function Test-LockXml($file) {
+    $must = @('explorer.exe', 'System32\userinit.exe', 'System32\svchost.exe', 'System32\WindowsPowerShell\v1.0\powershell.exe', 'System32\rundll32.exe', 'System32\ctfmon.exe') | ForEach-Object { Join-Path $env:SystemRoot $_ } | Where-Object { Test-Path -LiteralPath $_ }
+    $no = @(Test-AppLockerPolicy -XmlPolicy $file -Path $must -User 'S-1-1-0' -ErrorAction Stop | Where-Object { [string]$_.PolicyDecision -notmatch '^Allowed' })
+    if ($no.Count) { throw "這份規則會擋到 Windows 本身（$(@($no | ForEach-Object { Split-Path -Leaf ([string]$_.FilePath) }) -join '、')），沒有套用" }
+}
+# 時間到自動解除：寫成獨立的小程式，伺服器沒開也會執行；錯過時間會在下次開機補做
+function Set-UnlockTimer([int]$mins) {
+    Unregister-ScheduledTask -TaskName $LockTask -Confirm:$false -ErrorAction SilentlyContinue
+    if ($mins -le 0) { return }
+    $f = Join-Path $MaintDir 'unlock.ps1'
+    Set-Content -LiteralPath $f -Encoding UTF8 -Value "Set-AppLockerPolicy -XmlPolicy '$LockBackup' -ErrorAction Stop`r`nRemove-Item -LiteralPath '$LockBackup' -Force`r`nUnregister-ScheduledTask -TaskName '$LockTask' -Confirm:`$false"
+    $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$f`""
+    $tr = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes($mins)
+    $s = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    Register-ScheduledTask -TaskName $LockTask -Action $act -Trigger $tr -Settings $s -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) -Force -ErrorAction Stop | Out-Null
+}
+function Invoke-LockSet($a) {
+    if (-not (Get-Command Set-AppLockerPolicy -ErrorAction SilentlyContinue)) { throw '這個 Windows 版本沒有軟體限制的工具，無法使用' }
+    if ([int]$a.mins -lt 0) { throw '設定的時間已經過了，請重新送出' }
+    $allow = @(); $miss = @()
+    foreach ($t in @($a.apps | Where-Object { $_ })) { try { $allow += Resolve-Allow $t } catch { $miss += $_.Exception.Message } }
+    if ($a.mode -eq 'strict' -and -not $allow.Count -and -not @($a.appx | Where-Object { $_ }).Count) { throw ('要放行的軟體這台都沒有，沒有套用' + $(if ($miss.Count) { '：' + ($miss -join '、') } else { '' })) }
+    $adm = @(Get-AdminSids)
+    New-Item -ItemType Directory -Force -Path $MaintDir | Out-Null
+    $f = Join-Path $MaintDir 'applocker.xml'
+    [IO.File]::WriteAllText($f, (New-LockXml ([string]$a.mode) ([bool]$a.audit) @($allow | Select-Object -Unique) ([bool]$a.noStore) @($a.appx) $adm), (New-Object Text.UTF8Encoding $false))
+    Test-LockXml $f
+    if (-not (Test-Path -LiteralPath $LockBackup)) {
+        $old = [string](Get-AppLockerPolicy -Local -Xml -ErrorAction Stop)
+        [IO.File]::WriteAllText($LockBackup, $(if ($old -match '<RuleCollection') { $old } else { $NoPolicy }), (New-Object Text.UTF8Encoding $false))
+    }
+    try { Set-UnlockTimer ([int]$a.mins); Start-LockService; Set-LockPolicy $f }
+    catch { $e = $_.Exception.Message; try { Set-LockPolicy $LockBackup; Remove-Item -LiteralPath $LockBackup -Force; Set-UnlockTimer 0 } catch {}; throw "$e（已恢復原狀）" }
+    $m = if ($a.audit) { '開始記錄，還不會擋' } elseif ($a.mode -eq 'strict') { '已限制，只能開指定的軟體' } else { '已限制，只能開已安裝的軟體' }
+    if ([int]$a.mins) { $m += "，$([int]$a.mins) 分鐘後自動解除" }
+    if ($miss.Count) { $m += '；這幾項沒放行：' + ($miss -join '、') }
+    $ok = $true
+    $who = ''; try { $who = [string](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName } catch {}
+    if ($who) { try { if ($adm -contains (New-Object Security.Principal.NTAccount $who).Translate([Security.Principal.SecurityIdentifier]).Value) { $ok = $false; $m += "；但目前登入的 $($who -replace '^.*\\', '') 是管理員，擋不住，請先改成一般使用者" } } catch {} }
+    return @{ ok = $ok; msg = $m; data = @{ lock = @{ mode = [string]$a.mode; audit = [bool]$a.audit; mins = [int]$a.mins } } }
+}
+function Invoke-LockOff {
+    Set-UnlockTimer 0
+    if (Test-Path -LiteralPath $LockBackup) { Set-LockPolicy $LockBackup; Remove-Item -LiteralPath $LockBackup -Force; $m = '已解除限制' } else { $m = '這台沒有限制' }
+    return @{ ok = $true; msg = $m; data = @{ lock = $null } }
+}
+function Get-LockEvents { return @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-AppLocker/EXE and DLL', 'Microsoft-Windows-AppLocker/MSI and Script', 'Microsoft-Windows-AppLocker/Packaged app-Execution'; Id = 8003, 8004, 8006, 8007, 8021, 8022; StartTime = (Get-Date).AddDays(-14) } -MaxEvents 1000 -ErrorAction SilentlyContinue | ForEach-Object { @{ id = $_.Id; at = $_.TimeCreated; xml = $_.ToXml() } }) }
+function Invoke-LockLog {
+    $h = @{}
+    foreach ($e in @(Get-LockEvents)) {
+        $d = ([xml]$e.xml).Event.UserData.FirstChild
+        $p = [string]$d.FilePath; if (-not $p) { $p = [string]$d.Package }; if (-not $p) { continue }
+        if (-not $h[$p]) { $h[$p] = @{ p = $p; n = 0; last = $e.at; real = $false } }
+        $h[$p].n++; if ($e.at -gt $h[$p].last) { $h[$p].last = $e.at }; if ($e.id -in 8004, 8007, 8022) { $h[$p].real = $true }
+    }
+    $l = @($h.Values | Sort-Object { -$_.n } | Select-Object -First 100 | ForEach-Object { @{ p = $_.p; n = $_.n; real = $_.real; last = $_.last.ToString('yyyy-MM-dd HH:mm') } })
+    return @{ ok = $true; msg = $(if ($l.Count) { "近 14 天有 $($l.Count) 個程式被擋或會被擋" } else { '近 14 天沒有擋到東西' }); data = @{ locklog = $l } }
+}
+
+# ---------- 找遊戲：看常見安裝位置的資料夾名稱 ----------
+function Invoke-GameScan($a) {
+    $dirs = @("$env:ProgramFiles", "${env:ProgramFiles(x86)}")
+    foreach ($d in @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | Where-Object { $_.Root -match '^[A-Z]:\\$' })) { $dirs += $d.Root; $dirs += (Join-Path $d.Root 'Games') }
+    foreach ($u in @(Get-Profiles)) { foreach ($x in 'AppData\Local', 'AppData\Local\Programs', 'AppData\Roaming', 'Downloads', 'Desktop') { $dirs += (Join-Path $u.dir $x) } }
+    $hit = [ordered]@{}
+    foreach ($d in @($dirs | Where-Object { $_ } | Select-Object -Unique)) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)) {
+            if (-not $f.PSIsContainer -and $f.Extension -ne '.exe') { continue }
+            foreach ($g in @($a.games)) { if ($f.Name -match $g.re) { if (-not $hit.Contains($g.n)) { $hit[$g.n] = $f.FullName }; break } }
+        }
+    }
+    $l = @($hit.Keys | ForEach-Object { @{ n = $_; p = $hit[$_] } })
+    return @{ ok = $true; msg = $(if ($l.Count) { '找到：' + (@($hit.Keys) -join '、') } else { '沒有找到常見的遊戲' }); data = @{ games = $l } }
+}
+
 function Invoke-Maint($a) {
     try {
         switch ([string]$a.op) {
@@ -594,6 +789,12 @@ function Invoke-Maint($a) {
             'wu-install' { return Invoke-WuInstall $a }
             'office' { return Invoke-Office $a }
             'net' { return Invoke-NetSet $a }
+            'acct-list' { $d = Get-AcctData; return @{ ok = $true; msg = "有 $($d.accounts.Count) 個帳號，管理員：" + (@($d.accounts | Where-Object { $_.adm -and $_.on } | ForEach-Object { $_.n }) -join '、'); data = $d } }
+            { $_ -like 'acct-*' } { return Invoke-Acct $a }
+            'lock-set' { return Invoke-LockSet $a }
+            'lock-off' { return Invoke-LockOff }
+            'lock-log' { return Invoke-LockLog }
+            'game-scan' { return Invoke-GameScan $a }
             default { return @{ ok = $false; msg = "不認識的維護動作：$($a.op)" } }
         }
     } catch { return @{ ok = $false; msg = $_.Exception.Message } }

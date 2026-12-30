@@ -403,7 +403,7 @@ dl{grid-template-columns:92px 1fr}
         <input type="file" id="clsFile" multiple hidden><input type="file" id="clsDir" webkitdirectory hidden>
         <div id="clsFiles"></div>
         <label class="clsck"><input type="checkbox" id="clsOpen"> 送完自動打開</label>
-        <details><summary class="muted">放到別的資料夾</summary><input type="text" id="clsDest" placeholder="留空＝桌面的「老師派送」，例：D:\\教材" style="width:100%;margin-top:6px"></details>
+        <details><summary class="muted">放到別的資料夾</summary><input type="text" id="clsDest" placeholder="留空＝桌面的「老師派送」，例：D:\教材" style="width:100%;margin-top:6px"></details>
         <div class="clsrow" style="margin-top:12px"><button class="pri" id="clsSend">傳送</button><span class="muted" id="clsUp"></span></div>
       </div>
       <div class="panel">
@@ -421,7 +421,7 @@ dl{grid-template-columns:92px 1fr}
     <div class="panel" id="jobPanel"><h3>結果</h3><div id="clsJobs"></div></div>
   </section>
   <section id="v-maint" hidden>
-    <div class="clsrow mtabs" id="mTabs"><button class="chip on" data-mt="prof">標準設定</button><button class="chip" data-mt="desk">桌面</button><button class="chip" data-mt="clean">清潔</button><button class="chip" data-mt="upd">更新</button><button class="chip" data-mt="vul">弱點</button><button class="chip" data-mt="net">名稱與 IP</button><button class="chip" data-mt="office">Office</button><button class="chip" data-mt="usb">隨身碟紀錄</button></div>
+    <div class="clsrow mtabs" id="mTabs"><button class="chip on" data-mt="prof">標準設定</button><button class="chip" data-mt="desk">桌面</button><button class="chip" data-mt="clean">清潔</button><button class="chip" data-mt="upd">更新</button><button class="chip" data-mt="vul">弱點</button><button class="chip" data-mt="acct">帳號</button><button class="chip" data-mt="lock">軟體限制</button><button class="chip" data-mt="net">名稱與 IP</button><button class="chip" data-mt="office">Office</button><button class="chip" data-mt="usb">隨身碟紀錄</button></div>
     <div class="panel" data-mp="prof">
       <h3>標準設定</h3>
       <p class="muted">一份設定套用到整間教室。套用前會記下每台原本的值，可以還原。</p>
@@ -470,6 +470,33 @@ dl{grid-template-columns:92px 1fr}
       <div class="clsrow"><button class="pri" id="mvScan">重新檢查所選電腦</button><button id="mvKev">更新漏洞清單</button><span class="muted" id="mvInfo"></span></div>
       <p class="muted">比對版本、更新和安全設定，由重到輕排列。不會攻擊或測試電腦，所以找不到的不代表沒有問題。</p>
       <div id="mvOut"></div>
+    </div>
+    <div class="panel" data-mp="acct" hidden>
+      <h3>新增帳號</h3>
+      <div class="mgrid"><label>帳號名稱<input type="text" id="maName" placeholder="例：student" autocomplete="off"></label><label>密碼<input type="password" id="maPw" autocomplete="new-password"></label><label>再輸入一次<input type="password" id="maPw2" autocomplete="new-password"></label></div>
+      <label class="mline"><input type="checkbox" id="maFixed" checked> 學生不能自己改密碼，密碼也不會過期</label>
+      <div class="clsrow mact"><button class="pri" id="maAdd">在選取的電腦新增</button></div>
+      <p class="muted">新帳號都是一般使用者，不是管理員。密碼用完就丟，不會存下來，請自己記好。</p>
+      <h3 style="margin-top:22px">現有帳號</h3>
+      <div class="clsrow"><button id="maList">查看選取電腦的帳號</button></div>
+      <div id="maOut"></div>
+    </div>
+    <div class="panel" data-mp="lock" hidden>
+      <h3>軟體限制</h3>
+      <p class="muted">只限制一般使用者，管理員不受影響。學生如果用管理員帳號登入就擋不住，請先到「帳號」改成一般使用者。</p>
+      <div class="mchecks" role="radiogroup"><label><input type="radio" name="mkMode" value="normal" checked> 一般：可以開已安裝的軟體，擋下載、桌面和隨身碟裡的程式</label><label><input type="radio" name="mkMode" value="strict"> 嚴格：只能開下面列出的軟體（考試用）</label></div>
+      <div class="mform"><label><span id="mkLab" style="font-weight:600;color:var(--ink);font-size:inherit"></span><span class="muted">一行一個，填軟體名稱或路徑，例：winword、chrome、C:\教材\*</span><textarea id="mkApps" rows="4"></textarea></label></div>
+      <div class="clsrow"><button id="mkScan">從學生電腦挑</button></div>
+      <div id="mkScanBox" hidden><input type="search" id="mkScanQ" placeholder="搜尋軟體" style="width:100%;margin-top:10px"><div id="mkScanList" class="clsscan"></div></div>
+      <div id="mkAppxBox" hidden><div class="mlab">Windows 內建工具</div><div class="mchecks" id="mkAppx"></div></div>
+      <div class="mchecks"><label id="mkStoreL"><input type="checkbox" id="mkStore" checked> 擋 Microsoft Store 和 Xbox、接龍</label><label><input type="checkbox" id="mkAudit" checked> 先試跑：只記錄會擋到什麼，不真的擋</label></div>
+      <div class="clsrow"><span>自動解除</span><select id="mkMins"><option value="0">不自動解除</option><option value="50">50 分鐘後</option><option value="100">100 分鐘後</option><option value="180">3 小時後</option><option value="480">8 小時後</option></select></div>
+      <div class="clsrow mact"><button class="pri" id="mkGo">開始試跑</button><button id="mkOff">解除限制</button><button id="mkLog">查看擋到什麼</button></div>
+      <div id="mkState"></div><div id="mkOut"></div>
+      <h3 style="margin-top:22px">遊戲</h3>
+      <div class="clsrow"><button id="mgScan">找出哪些電腦裝了遊戲</button><button id="mgBlock">把常見遊戲加進黑名單</button></div>
+      <p class="muted">加進黑名單後，Steam、Roblox 等一打開就會被關掉，對所有電腦有效。網頁遊戲擋不到，請用「自動化」的視窗規則。</p>
+      <div id="mgOut"></div>
     </div>
     <div class="panel" data-mp="net" hidden>
       <h3>IP 清單</h3>
@@ -1309,18 +1336,17 @@ $('#clsApps').onclick = async (e) => {
   if (a) return clsOpenApp(clsApps[+a.dataset.ca]);
   if (x && confirm(`從常用清單移除「${clsApps[+x.dataset.cx].name}」？`)) try { await clsSaveApps(clsApps.filter((_, i) => i !== +x.dataset.cx)); } catch (err) { toast('失敗：' + err.message); }
 };
+async function clsFetchMenu(id) {
+  await api('/api/class/scan', { id });
+  for (let i = 0; i < 15; i++) { await new Promise((r) => setTimeout(r, 1000)); const j = await api('/api/class/scan?id=' + encodeURIComponent(id)); if (j.apps) return j.apps.items; }
+  throw new Error('電腦沒有回應，可能 agent 還沒更新');
+}
 $('#clsScan').onclick = async () => {
   const m = machines.find((x) => clsSel.has(x.id) && x.online) || machines.find((x) => x.online);
   if (!m) return toast('沒有在線的電腦');
   $('#clsScanBox').hidden = false; $('#clsScanQ').hidden = true; $('#clsScanList').textContent = `正在讀取 ${pcName(m)} 的開始功能表…`;
   try {
-    await api('/api/class/scan', { id: m.id });
-    for (let i = 0; i < 15; i++) {
-      await new Promise((r) => setTimeout(r, 1000));
-      const j = await api('/api/class/scan?id=' + encodeURIComponent(m.id));
-      if (j.apps) { clsScanItems = j.apps.items; $('#clsScanQ').hidden = false; $('#clsScanQ').value = ''; return renderClsScan(); }
-    }
-    throw new Error('電腦沒有回應，可能 agent 還沒更新');
+    clsScanItems = await clsFetchMenu(m.id); $('#clsScanQ').hidden = false; $('#clsScanQ').value = ''; renderClsScan();
   } catch (e) { $('#clsScanList').textContent = '讀取失敗：' + e.message; }
 };
 function renderClsScan() { const q = $('#clsScanQ').value.trim().toLowerCase(); $('#clsScanList').innerHTML = clsScanItems.map((a, i) => (a.name.toLowerCase().includes(q) ? `<button data-cs="${i}" title="${esc(a.target)}">${esc(a.name)}</button>` : '')).join('') || '<span class="muted">找不到</span>'; }
@@ -1376,7 +1402,7 @@ function mUpload(file, q, prog) {
   });
 }
 $('#mTabs').onclick = (e) => { const b = e.target.closest('[data-mt]'); if (!b) return; mTab = b.dataset.mt; $$('#mTabs button').forEach((x) => x.classList.toggle('on', x === b)); $$('[data-mp]').forEach((x) => (x.hidden = x.dataset.mp !== mTab)); mRender(); if (mTab === 'desk') mDesk(); if (mTab === 'net') mNetLoad(); if (mTab === 'usb') mUsb(); if (mTab === 'vul') mVul(); };
-function mRender() { if (!M) return; ({ prof: mProfState, clean: mCleanOut, upd: mUpd, net: mNetRows, office: mOffice, usb: () => {}, desk: () => {}, vul: mVulDraw })[mTab](); }
+function mRender() { if (!M) return; ({ prof: mProfState, clean: mCleanOut, upd: mUpd, acct: mAcct, lock: mLock, net: mNetRows, office: mOffice, usb: () => {}, desk: () => {}, vul: mVulDraw })[mTab](); }
 function mPicked() { if (view === 'maint' && M) mRender(); }
 // 標準設定
 function mFillProf() {
@@ -1471,10 +1497,64 @@ function mVulDraw() {
   const k = mV.kev; $('#mvInfo').textContent = k.at ? `漏洞清單 ${k.ver}，共 ${k.n} 筆` : '漏洞清單還沒下載' + (k.err ? '：' + k.err : '');
   const on = (l) => l.filter((id) => !clsSel.size || clsSel.has(id)), l = mV.list.map((x) => ({ ...x, on: on(x.pcs) })).filter((x) => x.on.length), un = new Set([...on(mV.noSw), ...on(mV.noWu)]).size;
   $('#mvOut').innerHTML = (un ? `<p><span class="tag warn">注意</span> 有 ${un} 台還沒檢查過更新，結果不完整。</p>` : '') + (l.length ? `<div class="mtbl"><table><tr><th>程度</th><th>問題</th><th>電腦</th><th>怎麼處理</th><th></th></tr>${l.map((x, i) => `<tr><td>${['', '<span class="tag">低</span>', '<span class="tag warn">中</span>', '<span class="tag fail">高</span>'][x.sev]}</td><td><b>${esc(x.title)}</b>${x.why ? `<div class="muted">${esc(x.why)}</div>` : ''}</td><td title="${esc(x.on.map(mName).join('、'))}">${x.on.length} 台<div class="muted">${esc(x.on.slice(0, 3).map(mName).join('、'))}${x.on.length > 3 ? '…' : ''}</div></td><td>${esc(x.fix)}</td><td>${x.go ? `<button class="mini" data-vgo="${i}">去處理</button>` : ''}</td></tr>`).join('')}</table></div>` : un ? '' : '<p>沒有發現問題</p>');
-  $('#mvOut').onclick = (e) => { const b = e.target.closest('[data-vgo]'); if (!b) return; const x = l[+b.dataset.vgo]; clsSel = new Set(x.on); if (x.go.id) mUpPick = new Set([x.go.k + '|' + x.go.id]); renderClsPcs(); $(`#mTabs [data-mt=${x.go.k === 'office' ? 'office' : 'upd'}]`).click(); toast('已選好相關的電腦' + (x.go.id ? '並勾選更新' : '')); };
+  $('#mvOut').onclick = (e) => { const b = e.target.closest('[data-vgo]'); if (!b) return; const x = l[+b.dataset.vgo]; clsSel = new Set(x.on); if (x.go.id) mUpPick = new Set([x.go.k + '|' + x.go.id]); renderClsPcs(); $(`#mTabs [data-mt=${['office', 'acct'].includes(x.go.k) ? x.go.k : 'upd'}]`).click(); toast('已選好相關的電腦' + (x.go.id ? '並勾選更新' : '')); };
 }
 $('#mvScan').onclick = async () => { if (clsNeedSel()) return; if (await mRun('sw-scan')) mRun('wu-scan'); };
 $('#mvKev').onclick = async () => { try { await api('/api/maint/kev', {}); toast('清單已更新'); mVul(); } catch (e) { toast('失敗：' + e.message); } };
+// 帳號
+const maPwOk = (a, b) => { if (a.length < 4) { toast('密碼至少 4 個字'); return false; } if (a !== b) { toast('兩次密碼不一樣'); return false; } return true; };
+$('#maAdd').onclick = async () => {
+  const n = $('#maName').value.trim(), pw = $('#maPw').value; if (clsNeedSel()) return; if (!n) return toast('請先填帳號名稱'); if (!maPwOk(pw, $('#maPw2').value)) return;
+  if (await mRun('acct-add', { name: n, password: pw, fixed: $('#maFixed').checked }, `在 ${clsSel.size} 台電腦新增帳號「${n}」？`)) { $('#maPw').value = ''; $('#maPw2').value = ''; }
+};
+$('#maList').onclick = () => mRun('acct-list');
+function mAcct() {
+  const ms = machines.filter((m) => M.pcs[m.id] && M.pcs[m.id].accounts && (!clsSel.size || clsSel.has(m.id))), g = new Map();
+  for (const m of ms) for (const a of M.pcs[m.id].accounts) { const k = a.n.toLowerCase(); if (!g.has(k)) g.set(k, { n: a.n, on: [], off: [], adm: [], adx: 0 }); const x = g.get(k); (a.on ? x.on : x.off).push(m.id); if (a.adm) a.on ? x.adm.push(m.id) : x.adx++; }
+  const names = (l) => esc(l.slice(0, 3).map(mName).join('、')) + (l.length > 3 ? '…' : '');
+  $('#maOut').innerHTML = ms.length ? `<div class="mtbl"><table><tr><th>帳號</th><th>啟用中</th><th>是管理員</th><th></th></tr>${[...g.values()].sort((a, b) => b.on.length - a.on.length || a.n.localeCompare(b.n)).map((x) => `<tr><td><b>${esc(x.n)}</b></td><td>${x.on.length ? `${x.on.length} 台` : '<span class="muted">已停用</span>'}${x.on.length && x.off.length ? `<span class="muted">，${x.off.length} 台停用</span>` : ''}</td><td title="${esc(x.adm.map(mName).join('、'))}">${x.adm.length ? `<span class="tag warn">${x.adm.length} 台</span> <span class="muted">${names(x.adm)}</span>` : x.adx ? '<span class="muted">是，但已停用</span>' : '<span class="tag ok">不是</span>'}</td><td><div class="clsrow">${x.adm.length ? `<button class="mini" data-aop="demote" data-an="${esc(x.n)}">改成一般使用者</button>` : ''}<button class="mini" data-aop="pass" data-an="${esc(x.n)}">改密碼</button>${x.on.length ? `<button class="mini" data-aop="off" data-an="${esc(x.n)}">停用</button>` : ''}${x.off.length ? `<button class="mini" data-aop="on" data-an="${esc(x.n)}">啟用</button>` : ''}</div></td></tr>`).join('')}</table></div><div id="maPwBox"></div>` : '';
+  const pick = (n, f) => ms.filter((m) => M.pcs[m.id].accounts.some((a) => a.n.toLowerCase() === n.toLowerCase() && f(a))).map((m) => m.id);
+  $('#maOut').onclick = (e) => {
+    const b = e.target.closest('[data-aop]'); if (!b) return; const n = b.dataset.an, op = b.dataset.aop;
+    const ids = pick(n, (a) => (op === 'demote' ? a.adm && a.on : op === 'off' ? a.on : op === 'on' ? !a.on : true));
+    const go = async (extra, ask) => { if (!confirm(ask)) return false; try { await api('/api/maint/run', { op: 'acct-' + op, ids, name: n, ...extra }); toast('已送出，結果在下面'); loadClass(); return true; } catch (err) { toast('失敗：' + err.message); return false; } };
+    if (op !== 'pass') return go({}, { demote: `把 ${ids.length} 台電腦的「${n}」改成一般使用者？\n這個帳號之後不能安裝軟體。`, off: `停用 ${ids.length} 台電腦的「${n}」？\n檔案會保留，之後可以再啟用。`, on: `啟用 ${ids.length} 台電腦的「${n}」？` }[op]);
+    $('#maPwBox').innerHTML = `<div class="mgrid"><label>「${esc(n)}」的新密碼<input type="password" id="mpw1" autocomplete="new-password"></label><label>再輸入一次<input type="password" id="mpw2" autocomplete="new-password"></label><div class="mend"><button class="pri" id="mpwGo">更改 ${ids.length} 台</button></div></div>`;
+    $('#mpw1').focus(); $('#mpwGo').onclick = async () => { const pw = $('#mpw1').value; if (maPwOk(pw, $('#mpw2').value) && await go({ password: pw }, `更改 ${ids.length} 台電腦「${n}」的密碼？`)) $('#maPwBox').innerHTML = ''; };
+  };
+}
+// 軟體限制
+const mkMode = () => document.querySelector('[name=mkMode]:checked').value;
+function mkSync() { const s = mkMode() === 'strict'; $('#mkLab').textContent = s ? '可以開的軟體' : '另外放行（選填）'; $('#mkAppxBox').hidden = !s; $('#mkStoreL').hidden = s; $('#mkGo').textContent = $('#mkAudit').checked ? '開始試跑' : '開始限制'; }
+$$('[name=mkMode]').forEach((x) => (x.onchange = mkSync)); $('#mkAudit').onchange = mkSync; mkSync();
+$('#mkGo').onclick = () => {
+  const strict = mkMode() === 'strict', audit = $('#mkAudit').checked, apps = lines($('#mkApps').value), mins = +$('#mkMins').value;
+  if (!audit && !clsNeedSel()) { const no = mSel().filter((m) => !(M.pcs[m.id] && M.pcs[m.id].lock)).length; if (no && !confirm(`有 ${no} 台還沒試跑過，可能會擋到上課要用的軟體。\n確定不先試跑？`)) return; }
+  mRun('lock-set', { mode: mkMode(), audit, apps, appx: $$('#mkAppx input').filter((x) => x.checked).map((x) => x.value), noStore: $('#mkStore').checked, mins }, audit ? '' : `限制 ${clsSel.size} 台電腦？\n${strict ? '一般使用者只能開你列出的軟體。' : '一般使用者只能開已安裝的軟體。'}${mins ? '' : '\n沒有設定自動解除，要自己按「解除限制」。'}`);
+};
+$('#mkOff').onclick = () => mRun('lock-off', {}, `解除 ${clsSel.size} 台電腦的軟體限制？`);
+$('#mkLog').onclick = () => mRun('lock-log');
+$('#mgScan').onclick = () => mRun('game-scan');
+$('#mgBlock').onclick = async () => { if (!confirm('把常見的遊戲平台加進「程式黑名單」？\n所有電腦上一打開就會被關掉，之後可以到黑名單移除。')) return; try { const r = await api('/api/maint/block-games', {}); toast(r.n ? `已加入 ${r.n} 個程式` : '本來就都在黑名單裡'); loadMaint(); } catch (e) { toast('失敗：' + e.message); } };
+function mLock() {
+  if (!$('#mkAppx').innerHTML) $('#mkAppx').innerHTML = Object.entries(M.appx).map(([k, n]) => `<label><input type="checkbox" value="${esc(k)}"> ${esc(n)}</label>`).join('');
+  const inS = (m) => M.pcs[m.id] && (!clsSel.size || clsSel.has(m.id)), L = machines.filter((m) => inS(m) && M.pcs[m.id].lock);
+  $('#mkState').innerHTML = L.length ? `<div class="mtbl"><table><tr><th>電腦</th><th>狀態</th><th>自動解除</th></tr>${L.map((m) => { const k = M.pcs[m.id].lock; return `<tr><td>${esc(pcName(m))}</td><td>${k.audit ? '<span class="tag">試跑中，不會擋</span>' : `<span class="tag warn">限制中</span> ${k.mode === 'strict' ? '嚴格' : '一般'}`}</td><td class="muted">${k.until ? agoT(k.until) : '不會'}</td></tr>`; }).join('')}</table></div>` : '';
+  const lg = M.locklog.filter((x) => !clsSel.size || x.pcs.some((id) => clsSel.has(id)));
+  $('#mkOut').innerHTML = lg.length ? `<div class="mlab">近 14 天擋到或會擋到的程式</div><div class="mtbl"><table><tr><th>程式</th><th>電腦</th><th>次數</th><th>最近</th></tr>${lg.map((x) => `<tr><td style="overflow-wrap:anywhere">${esc(x.p)} ${x.real ? '<span class="tag fail">已擋</span>' : ''}</td><td title="${esc(x.pcs.map(mName).join('、'))}">${x.pcs.length} 台</td><td>${x.n}</td><td class="muted">${esc(x.last)}</td></tr>`).join('')}</table></div><p class="muted">上課要用的，把它的路徑加進上面的清單，再送一次。</p>` : '';
+  const G = machines.filter((m) => inS(m) && M.pcs[m.id].games.length);
+  $('#mgOut').innerHTML = G.length ? `<div class="mtbl"><table><tr><th>電腦</th><th>找到的遊戲</th></tr>${G.map((m) => `<tr><td>${esc(pcName(m))}</td><td>${M.pcs[m.id].games.map(esc).join('、')}</td></tr>`).join('')}</table></div>` : machines.some((m) => inS(m) && M.pcs[m.id].gamesAt) ? '<p>檢查過的電腦沒有找到常見的遊戲</p>' : '';
+  $('#mgBlock').disabled = M.gameBlocked; $('#mgBlock').textContent = M.gameBlocked ? '常見遊戲已在黑名單' : '把常見遊戲加進黑名單';
+}
+let mkItems = [];
+const mkDraw = () => { const q = $('#mkScanQ').value.trim().toLowerCase(); $('#mkScanList').innerHTML = mkItems.map((a, i) => (a.name.toLowerCase().includes(q) ? `<button data-mk="${i}" title="${esc(a.target)}">${esc(a.name)}</button>` : '')).join('') || '<span class="muted">找不到</span>'; };
+$('#mkScanQ').oninput = mkDraw;
+$('#mkScan').onclick = async () => {
+  const m = mSel().find((x) => x.online) || machines.find((x) => x.online); if (!m) return toast('沒有在線的電腦');
+  $('#mkScanBox').hidden = false; $('#mkScanQ').hidden = true; $('#mkScanList').textContent = `正在讀取 ${pcName(m)} 的開始功能表…`;
+  try { mkItems = await clsFetchMenu(m.id); $('#mkScanQ').hidden = false; $('#mkScanQ').value = ''; mkDraw(); } catch (e) { $('#mkScanList').textContent = '讀取失敗：' + e.message; }
+};
+$('#mkScanList').onclick = (e) => { const b = e.target.closest('[data-mk]'); if (!b) return; const t = $('#mkApps'), l = lines(t.value), n = mkItems[+b.dataset.mk].name; if (!l.includes(n)) t.value = [...l, n].join('\n'); };
 // 名稱與 IP
 async function mNetLoad() { try { const j = await api('/api/maint/net'); mNet = j.pcs; $('#mnRoster').innerHTML = j.roster ? `有 ${j.roster} 台在名單上、還沒加入 <button class="mini" id="mnRc">清空名單</button>` : ''; for (const m of machines) { const p = M && M.pcs[m.id] && M.pcs[m.id].plan; if (p && !mVals[m.id]) mVals[m.id] = { name: p.name && p.name !== m.name ? p.name : '', ip: p.ip && p.ip !== (mNet[m.id] || {}).ip ? p.ip : '' }; } mNetRows(); } catch {} }
 const mNetPcs = () => mSel().sort((a, b) => pcName(a).localeCompare(pcName(b), undefined, { numeric: true }));

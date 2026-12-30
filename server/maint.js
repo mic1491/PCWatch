@@ -17,6 +17,10 @@ const OPS = {
   'wu-install': { n: '安裝 Windows 更新', t: 10800, batch: 5 },
   office: { n: 'Office', t: 10800, batch: 3 },
   net: { n: '名稱與 IP', t: 400, batch: 5 },
+  'acct-list': { n: '查看帳號', t: 120 }, 'acct-add': { n: '新增帳號', t: 180 }, 'acct-pass': { n: '改密碼', t: 180 },
+  'acct-off': { n: '停用帳號', t: 180 }, 'acct-on': { n: '啟用帳號', t: 180 }, 'acct-demote': { n: '改成一般使用者', t: 180 },
+  'lock-set': { n: '軟體限制', t: 300 }, 'lock-off': { n: '解除軟體限制', t: 300 }, 'lock-log': { n: '查看擋到什麼', t: 300 },
+  'game-scan': { n: '找遊戲', t: 600 },
 };
 const CLEAN_KEYS = ['temp', 'wu', 'thumbs', 'wer', 'browser', 'recycle', 'class', 'downloads'];
 const OFFICE = {
@@ -28,6 +32,15 @@ const OFFICE = {
   ProPlus2019Volume: { n: 'Office 2019 專業增強版（已停止支援）', ch: 'PerpetualVL2019' },
 };
 const OFFICE_APPS = ['Access', 'Excel', 'OneNote', 'Outlook', 'PowerPoint', 'Publisher', 'Word', 'Teams', 'OneDrive', 'Groove', 'Lync'];
+// 常見遊戲平台：名稱、已安裝軟體與資料夾的比對、黑名單用的程式名稱
+const GAMES = [
+  ['Steam', '^Steam$', ['steam', 'steamwebhelper']], ['Epic Games', '^Epic Games', ['EpicGamesLauncher']], ['Roblox', 'Roblox', ['Roblox*']],
+  ['Riot（英雄聯盟、特戰英豪）', 'Riot|League of Legends|VALORANT', ['RiotClient*', 'LeagueClient*', 'VALORANT*']], ['Garena', 'Garena', ['Garena*']],
+  ['Battle.net', 'Battle\\.net', ['Battle.net']], ['Minecraft', 'Minecraft|^\\.minecraft|TLauncher', ['Minecraft*', 'TLauncher*']], ['EA', '^EA (app|Games|Desktop)|^Origin$', ['EADesktop', 'Origin']],
+  ['Ubisoft Connect', 'Ubisoft', ['UbisoftConnect', 'upc']], ['GOG Galaxy', '^GOG Galaxy', ['GalaxyClient']], ['BlueStacks', 'BlueStacks', ['HD-Player', 'BlueStacks*']],
+  ['雷電模擬器', 'LDPlayer|雷電', ['dnplayer', 'LDPlayer*']], ['夜神模擬器', '^Nox', ['Nox']], ['MuMu 模擬器', 'MuMu', ['MuMuPlayer*', 'MuMuNxDevice']],
+];
+const APPX = { 'Microsoft.WindowsCalculator': '小算盤', 'Microsoft.WindowsNotepad': '記事本', 'Microsoft.Paint': '小畫家', 'Microsoft.ScreenSketch': '剪取工具' };
 const USB_MAX = 5000;
 // 停止支援日期（微軟產品生命週期）。沒列到的版本一律當作還在支援，不誤報
 const WIN_EOL = {   // 版本: [家用版/專業版, 企業版/教育版]
@@ -126,7 +139,7 @@ module.exports = function maint(ctx) {
       const days = sec.lastUpdate ? Math.round((Date.now() - Date.parse(sec.lastUpdate)) / 86400000) : 0;
       if (days > 60) add('old', 2, '超過 60 天沒裝 Windows 更新', '', '檢查並安裝 Windows 更新', m.id, { k: 'upd' });
       const user = String(st.user || '').toLowerCase();
-      if (user && arr(sec.admins, 50).some((a) => String(a).toLowerCase() === user)) add('adm', 1, '目前登入的帳號是系統管理員', '惡意程式可以直接取得完整權限', '學生改用一般使用者帳號', m.id);
+      if (user && arr(sec.admins, 50).some((a) => String(a).toLowerCase() === user)) add('adm', 1, '目前登入的帳號是系統管理員', '惡意程式可以直接取得完整權限', '到「帳號」分頁改成一般使用者', m.id, { k: 'acct' });
     }
     const list = [...f.values()].sort((a, b) => b.sev - a.sev || b.pcs.length - a.pcs.length);
     return { list: list.slice(0, 300), noSw, noWu, kev: { at: kev.at, ver: kev.ver, n: kev.cves.length, err: kevErr } };
@@ -252,10 +265,23 @@ module.exports = function maint(ctx) {
   }
   const cleanOpts = (o) => { const r = {}; for (const k of CLEAN_KEYS) r[k] = !!(o && o[k]); r.days = Math.max(1, Math.min(365, parseInt(o && o.days, 10) || 30)); return r; };
 
+  // 密碼只放在記憶體，每台只能拿一次；工作做完、10 分鐘後或伺服器重開就沒了
+  const secrets = new Map();
+  function takeSecret(cid) {
+    const e = [...secrets.values()].find((x) => x.cids.has(cid));
+    if (!e) return '';
+    e.cids.delete(cid); return e.pw;
+  }
+  const hasSecret = (jid) => secrets.has(jid);
+
   // 某台要收到的參數
-  function argsFor(job, mid) {
+  function argsFor(job, mid, cid) {
     const o = job.opts, a = Object.assign({ op: job.kind }, o.common);
     if (o.per) Object.assign(a, o.per[mid]);
+    if (o.until) a.mins = Math.ceil((o.until - Date.now()) / 60000) || -1;
+    if (o.until && a.mins <= 0) a.mins = -1;
+    const sec = secrets.get(job.jid);
+    if (sec && cid) sec.cids.add(cid);
     return a;
   }
   function make(op, ids, b) {
@@ -297,6 +323,29 @@ module.exports = function maint(ctx) {
       if (o.install) c.xml = officeXml(o);
       if (!c.remove && !c.xml) throw bad('請選要移除還是安裝');
       job.title = [c.remove ? '移除' : '', c.xml ? '安裝 ' + (o.xml ? '自訂設定檔' : OFFICE[o.product].n) : ''].filter(Boolean).join('後');
+    } else if (op.startsWith('acct-') && op !== 'acct-list') {
+      const n = str(b.name, 40).trim();
+      if (!n || n.length > 20 || /["/\\[\]:;|=,+*?<>@%\x00-\x1f]/.test(n) || /^[. ]+$|\.$/.test(n)) throw bad('帳號名稱不能用：最多 20 個字，不能有特殊符號');
+      if (op === 'acct-add' && /^(administrator|guest|system|defaultaccount|admin|users|everyone)$/i.test(n)) throw bad('這個名稱是系統保留的，請換一個');
+      c.name = n; job.title = n;
+      if (op === 'acct-add' || op === 'acct-pass') {
+        const pw = String(b.password || '');
+        if (pw.length < 4 || pw.length > 100) throw bad('密碼至少 4 個字');
+        if (op === 'acct-add') c.fixed = !!b.fixed;
+        secrets.set(job.jid, { pw, cids: new Set() });
+        setTimeout(() => secrets.delete(job.jid), 600000).unref();
+      }
+    } else if (op === 'lock-set') {
+      c.mode = b.mode === 'strict' ? 'strict' : 'normal'; c.audit = !!b.audit; c.noStore = !!b.noStore; c.mins = 0;
+      c.apps = arr(b.apps, 80).map((x) => str(x, 400).trim()).filter(Boolean);
+      c.appx = arr(b.appx, 20).filter((x) => APPX[x]);
+      for (const x of c.apps) if (/^[a-z]+:\/\//i.test(x)) throw bad('要放行的請填軟體，不是網址');
+      if (c.mode === 'strict' && !c.apps.length && !c.appx.length) throw bad('嚴格模式要先填可以開的軟體');
+      const mins = Math.max(0, Math.min(43200, parseInt(b.mins, 10) || 0));
+      if (mins) job.opts.until = Date.now() + mins * 60000;
+      job.title = (c.audit ? '只記錄' : c.mode === 'strict' ? '嚴格模式' : '一般模式') + (mins ? `，${mins} 分鐘` : '');
+    } else if (op === 'game-scan') {
+      c.games = GAMES.map(([n, re]) => ({ n, re }));
     } else if (op === 'net') {
       job.opts.per = netRows(b, ids); ids = Object.keys(job.opts.per);
       if (!ids.length) throw bad('還沒填名稱或 IP');
@@ -336,6 +385,10 @@ module.exports = function maint(ctx) {
     if ('wu' in d) { x.wu = list(d.wu, 200).map((i) => ({ t: str(i.t, 200), id: str(i.id, 40), mb: +i.mb || 0, sev: str(i.sev, 20), cve: str(i.cve, 4000) })).filter((i) => /^[0-9a-f-]{30,40}$/i.test(i.id)); x.wuAt = now; }
     if ('reboot' in d) { x.reboot = !!d.reboot; x.rebootAt = now; }
     if ('named' in d && state.machines[id]) state.machines[id].invStale = true;   // 名稱或 IP 改過，重新盤點
+    if (d.accounts) { x.accounts = list(d.accounts, 60).map((i) => ({ n: str(i.n, 40), on: !!i.on, adm: !!i.adm, last: str(i.last, 12) })); x.acctAt = now; }
+    if ('lock' in d) x.lock = d.lock ? { mode: d.lock.mode === 'strict' ? 'strict' : 'normal', audit: !!d.lock.audit, at: now, until: +d.lock.mins > 0 ? now + d.lock.mins * 60000 : 0 } : null;
+    if ('locklog' in d) x.locklog = list(d.locklog, 100).map((i) => ({ p: str(i.p, 300), n: +i.n || 0, real: !!i.real, last: str(i.last, 20) }));
+    if ('games' in d) { x.games = list(d.games, 40).map((i) => ({ n: str(i.n, 60), p: str(i.p, 300) })); x.gamesAt = now; }
     if ('office' in d) x.office = str(d.office, 120);
     touch();
   }
@@ -370,6 +423,22 @@ module.exports = function maint(ctx) {
   }
 
   // ---------- 看板 ----------
+  function gamesOf(m, x) {
+    const o = new Set((x.games || []).map((g) => g.n));
+    for (const s of arr(m.inv && m.inv.software, 2000)) for (const [n, re] of GAMES) if (new RegExp(re, 'i').test(String((s && s.n) || ''))) o.add(n);
+    return [...o];
+  }
+  const blHas = (p) => state.blacklist.items.some((i) => String(i.pattern).toLowerCase() === p.toLowerCase());
+  function lockAgg() {
+    const m = new Map();
+    for (const [id, x] of Object.entries(S.pcs)) if (state.machines[id]) for (const e of x.locklog || []) {
+      // 每個使用者的資料夾不同，合成同一項
+      const k = e.p.replace(/^(%OSDRIVE%|[A-Z]:)\\USERS\\[^\\]+/i, '$1\\USERS\\*');
+      if (!m.has(k)) m.set(k, { p: k, n: 0, real: false, last: '', pcs: [] });
+      const y = m.get(k); y.n += e.n; y.real = y.real || e.real; if (e.last > y.last) y.last = e.last; if (!y.pcs.includes(id)) y.pcs.push(id);
+    }
+    return [...m.values()].sort((a, b) => b.pcs.length - a.pcs.length || b.n - a.n).slice(0, 200);
+  }
   function view() {
     const agg = (key, keep) => {
       const map = new Map();
@@ -380,7 +449,7 @@ module.exports = function maint(ctx) {
       return [...map.values()].sort((a, b) => b.pcs.length - a.pcs.length).slice(0, 400);
     };
     const pcs = {};
-    for (const [id, x] of Object.entries(S.pcs)) if (state.machines[id]) pcs[id] = { profile: x.profile || null, clean: x.clean || null, desk: x.desktop ? x.desktop.length : null, swAt: x.swAt || 0, wuAt: x.wuAt || 0, sw: (x.sw || []).length, wu: (x.wu || []).length, reboot: !!x.reboot, office: x.office || '', plan: x.plan || null };
+    for (const [id, x] of Object.entries(S.pcs)) if (state.machines[id]) pcs[id] = { profile: x.profile || null, clean: x.clean || null, desk: x.desktop ? x.desktop.length : null, swAt: x.swAt || 0, wuAt: x.wuAt || 0, sw: (x.sw || []).length, wu: (x.wu || []).length, reboot: !!x.reboot, office: x.office || '', plan: x.plan || null, accounts: x.accounts || null, lock: x.lock && !(x.lock.until && x.lock.until < Date.now()) ? x.lock : null, games: gamesOf(state.machines[id], x), gamesAt: x.gamesAt || 0 };
     const startup = new Map();
     for (const [id, x] of Object.entries(S.pcs)) if (state.machines[id]) for (const n of new Set((x.startup || []).map((i) => i.n))) startup.set(n, (startup.get(n) || 0) + 1);
     const assigned = {}; for (const m of Object.values(state.machines)) if (m.profile) assigned[m.id] = m.profile;
@@ -388,7 +457,8 @@ module.exports = function maint(ctx) {
       profiles: S.profiles, assigned, pcs, startup: [...startup].map(([n, c]) => ({ n, c })).sort((a, b) => b.c - a.c).slice(0, 200),
       sw: agg('sw', (i) => ({ n: i.n, av: i.av })), wu: agg('wu', (i) => ({ t: i.t, mb: i.mb, sev: i.sev, kev: isKev(i) })), swSkip: S.swSkip, clean: S.clean,
       odt: S.odt && S.files[S.odt.fid] ? { name: S.files[S.odt.fid].rel, size: S.files[S.odt.fid].size } : null,
-      office: Object.entries(OFFICE).map(([id, o]) => ({ id, n: o.n })), officeApps: OFFICE_APPS, usb: Object.assign({ n: S.usbLog.length }, S.usb),
+      office: Object.entries(OFFICE).map(([id, o]) => ({ id, n: o.n })), officeApps: OFFICE_APPS, appx: APPX, gameBlocked: GAMES.every((g) => g[2].every((p) => blHas(p))),
+      locklog: lockAgg(), usb: Object.assign({ n: S.usbLog.length }, S.usb),
     };
   }
   async function api(p, req, res, url) {
@@ -440,6 +510,11 @@ module.exports = function maint(ctx) {
       }
       if (p === '/api/maint/clean') { S.clean = Object.assign(cleanOpts(b), { idleMin: Math.max(0, Math.min(240, parseInt(b.idleMin, 10) || 0)) }); touch(); return send(res, 200, { ok: true }); }
       if (p === '/api/maint/kev') { await kevUpdate(true); return kevErr ? send(res, 400, { error: '清單下載失敗：' + kevErr }) : send(res, 200, { ok: true }); }
+      if (p === '/api/maint/block-games') {
+        const add = GAMES.flatMap((g) => g[2].map((x) => ({ pattern: x, action: 'kill', note: '遊戲：' + g[0] }))).filter((x) => !blHas(x.pattern));
+        if (add.length) { state.blacklist = { version: Date.now(), items: [...state.blacklist.items, ...add] }; logEvent('maint', '', `把 ${add.length} 個遊戲程式加進黑名單`); touch(); }
+        return send(res, 200, { ok: true, n: add.length });
+      }
       if (p === '/api/maint/skip') { S.swSkip = arr(b.ids, 300).map((x) => str(x, 150)).filter(Boolean); touch(); return send(res, 200, { ok: true }); }
       if (p === '/api/maint/usb') { S.usb = { on: !!b.on, days: Math.max(1, Math.min(365, parseInt(b.days, 10) || 30)) }; logEvent('maint', '', `隨身碟使用紀錄${b.on ? '開啟' : '關閉'}`); sweep(); touch(); return send(res, 200, { ok: true }); }
       if (p === '/api/maint/usb-clear') { S.usbLog = []; logEvent('maint', '', '清空隨身碟使用紀錄'); touch(); return send(res, 200, { ok: true }); }
@@ -454,5 +529,5 @@ module.exports = function maint(ctx) {
     if (action === 'clean') start('clean', ids, { opts: S.clean, idleMin: S.clean.idleMin }, who);
     if (action === 'scan') { start('sw-scan', ids, {}, who); start('wu-scan', ids, {}, who); }
   }
-  return { api, onData, onSync, onGone, sweep, argsFor, scheduled, OPS, file: (fid) => S.files[fid], usbOn: () => S.usb.on };
+  return { api, onData, onSync, onGone, sweep, argsFor, takeSecret, hasSecret, scheduled, OPS, file: (fid) => S.files[fid], usbOn: () => S.usb.on };
 };

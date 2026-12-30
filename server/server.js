@@ -311,7 +311,7 @@ function classPump(job) {
     const args = type === 'maint' ? { label: maint.OPS[job.kind].n, timeout: job.limit, json: '' }
       : job.kind === 'files' ? { label: job.title, files: job.files, dest: job.dest, open: job.open } : { label: job.title, target: job.target, args: job.args };
     // enqueue 可能立刻放行等待中的連線，所以先登記再送
-    enqueue(id, type, args, (cid, cmd) => { t.cid = cid; classCids.set(cid, { job, mid: id }); if (type === 'maint') cmd.args.json = JSON.stringify(Object.assign(maint.argsFor(job, id), { cid })); });
+    enqueue(id, type, args, (cid, cmd) => { t.cid = cid; classCids.set(cid, { job, mid: id }); if (type === 'maint') cmd.args.json = JSON.stringify(Object.assign(maint.argsFor(job, id, cid), { cid })); });
   }
   dirty = true;
 }
@@ -425,6 +425,8 @@ async function classApi(p, req, res, url) {
     if (!job) return send(res, 404, { error: '找不到這筆紀錄' });
     if (job.files && job.files.some((f) => !state.classFiles[f.fid])) return send(res, 400, { error: '檔案已經清掉了，請重新上傳' });
     const ids = Object.keys(job.targets).filter((id) => ['fail', 'offline'].includes(job.targets[id].st));
+    if (['acct-add', 'acct-pass'].includes(job.kind) && !maint.hasSecret(job.jid)) return send(res, 400, { error: '密碼不會保留，請到「帳號」重新輸入再送出' });
+    if (job.opts && job.opts.until && job.opts.until < Date.now()) return send(res, 400, { error: '設定的時間已經過了，請重新送出' });
     if (job.kind === 'office' && !maint.file(job.opts.common.odt.fid)) return send(res, 400, { error: '部署工具換過了，請重新送出' });
     classSendTo(job, ids);
     return send(res, 200, { ok: true, n: ids.length });
@@ -786,6 +788,10 @@ async function api(req, res, url) {
     if (!fs.existsSync(fp)) return send(res, 404, { error: 'file gone' });
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': pkg.size });
     return fs.createReadStream(fp).pipe(res);
+  }
+  if (p === '/api/agent/secret') {
+    if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
+    return send(res, 200, { pw: maint.takeSecret(str(url.searchParams.get('cid'), 20)) });
   }
   if (p === '/api/agent/classfile') {
     if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
