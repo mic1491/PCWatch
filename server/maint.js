@@ -20,6 +20,7 @@ const OPS = {
   'acct-list': { n: '查看帳號', t: 120 }, 'acct-add': { n: '新增帳號', t: 180 }, 'acct-pass': { n: '改密碼', t: 180 },
   'acct-off': { n: '停用帳號', t: 180 }, 'acct-on': { n: '啟用帳號', t: 180 }, 'acct-demote': { n: '改成一般使用者', t: 180 },
   'lock-set': { n: '軟體限制', t: 300 }, 'lock-off': { n: '解除軟體限制', t: 300 }, 'lock-log': { n: '查看擋到什麼', t: 300 },
+  'sw-remove': { n: '移除軟體', t: 1800, batch: 10 },
   'game-scan': { n: '找遊戲', t: 600 },
 };
 const CLEAN_KEYS = ['temp', 'wu', 'thumbs', 'wer', 'browser', 'recycle', 'class', 'downloads'];
@@ -344,6 +345,9 @@ module.exports = function maint(ctx) {
       const mins = Math.max(0, Math.min(43200, parseInt(b.mins, 10) || 0));
       if (mins) job.opts.until = Date.now() + mins * 60000;
       job.title = (c.audit ? '只記錄' : c.mode === 'strict' ? '嚴格模式' : '一般模式') + (mins ? `，${mins} 分鐘` : '');
+    } else if (op === 'sw-remove') {
+      c.name = str(b.name, 300).trim(); if (!c.name) throw bad('沒有指定軟體');
+      job.title = c.name.slice(0, 80);
     } else if (op === 'game-scan') {
       c.games = GAMES.map(([n, re]) => ({ n, re }));
     } else if (op === 'net') {
@@ -384,6 +388,10 @@ module.exports = function maint(ctx) {
     }
     if ('wu' in d) { x.wu = list(d.wu, 200).map((i) => ({ t: str(i.t, 200), id: str(i.id, 40), mb: +i.mb || 0, sev: str(i.sev, 20), cve: str(i.cve, 4000) })).filter((i) => /^[0-9a-f-]{30,40}$/i.test(i.id)); x.wuAt = now; }
     if ('reboot' in d) { x.reboot = !!d.reboot; x.rebootAt = now; }
+    if ('removed' in d && state.machines[id]) {
+      const m = state.machines[id], n = str(d.removed, 300); m.invStale = true;
+      if (m.inv && Array.isArray(m.inv.software)) m.inv.software = m.inv.software.filter((x) => !x || x.n !== n);
+    }
     if ('named' in d && state.machines[id]) state.machines[id].invStale = true;   // 名稱或 IP 改過，重新盤點
     if (d.accounts) { x.accounts = list(d.accounts, 60).map((i) => ({ n: str(i.n, 40), on: !!i.on, adm: !!i.adm, last: str(i.last, 12) })); x.acctAt = now; }
     if ('lock' in d) x.lock = d.lock ? { mode: d.lock.mode === 'strict' ? 'strict' : 'normal', audit: !!d.lock.audit, at: now, until: +d.lock.mins > 0 ? now + d.lock.mins * 60000 : 0 } : null;
@@ -413,12 +421,13 @@ module.exports = function maint(ctx) {
   }
   function onGone(id) { delete S.pcs[id]; }
 
+  const keepFiles = () => S.profiles.map((p) => p.set.wallpaper && p.set.wallpaper.fid).concat(S.odt && S.odt.fid).filter(Boolean);
   function sweep() {
     const cut = Date.now() - S.usb.days * 86400000;
     kevUpdate();
     const n = S.usbLog.length; S.usbLog = S.usbLog.filter((x) => x.at > cut);
     if (S.usbLog.length !== n) touch();
-    const used = new Set(S.profiles.map((p) => p.set.wallpaper && p.set.wallpaper.fid).concat(S.odt && S.odt.fid));
+    const used = new Set(keepFiles());
     for (const [fid, f] of Object.entries(S.files)) if (!used.has(fid) && Date.now() - f.at > 7200000) { try { fs.unlinkSync(path.join(FILE_DIR, fid)); } catch {} delete S.files[fid]; touch(); }
   }
 
@@ -529,5 +538,5 @@ module.exports = function maint(ctx) {
     if (action === 'clean') start('clean', ids, { opts: S.clean, idleMin: S.clean.idleMin }, who);
     if (action === 'scan') { start('sw-scan', ids, {}, who); start('wu-scan', ids, {}, who); }
   }
-  return { api, onData, onSync, onGone, sweep, argsFor, takeSecret, hasSecret, scheduled, OPS, file: (fid) => S.files[fid], usbOn: () => S.usb.on };
+  return { api, keepFiles, onData, onSync, onGone, sweep, argsFor, takeSecret, hasSecret, scheduled, OPS, file: (fid) => S.files[fid], usbOn: () => S.usb.on };
 };

@@ -43,7 +43,7 @@ function checkPw(pw, salt, hash) {
   const want = Buffer.from(hash, 'hex');
   return h.length === want.length && crypto.timingSafeEqual(h, want);
 }
-function saveConfig() { fs.writeFileSync(CFG_FILE, JSON.stringify(config, null, 2)); }
+function saveConfig() { if (!frozen) backupLib.atomicWrite(CFG_FILE, JSON.stringify(config, null, 2)); }
 
 // 好讀的亂數密碼（去掉容易看錯的 0O1lI）
 function genPw(n) {
@@ -54,6 +54,9 @@ function genPw(n) {
 }
 
 // ---------- 設定 ----------
+const backupLib = require('./backup.js');
+let frozen = false;                    // 還原備份後、重開之前不再存檔
+const startNotes = backupLib.prepare(DATA);
 let config;
 if (fs.existsSync(CFG_FILE)) {
   config = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^﻿/, ''));
@@ -105,17 +108,15 @@ try {
 } catch (e) { console.error('state.json 讀取失敗，改用空白資料：', e.message); }
 let dirty = false;
 function save() {
-  if (!dirty) return;
+  if (!dirty || frozen) return;
   dirty = false;
-  const tmp = STATE_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(state));
-  fs.renameSync(tmp, STATE_FILE);
+  backupLib.atomicWrite(STATE_FILE, JSON.stringify(state));
 }
 setInterval(() => { try { save(); } catch (e) { console.error('存檔失敗', e.message); } }, 10000);
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { dirty = true; saveUsage(); try { save(); } catch {} process.exit(0); });
 
 // ---------- 永久事件紀錄（稽核 log）----------
-const KIND_NAMES = { login: '登入', 'login-fail': '登入失敗', cmd: '下指令', deploy: '派送', schedule: '排程', remote: '遠端控制', blacklist: '黑名單', rule: '視窗規則', usb: 'USB', help: '求助', tray: '托盤', maint: '維護', 'new': '新電腦' };
+const KIND_NAMES = { login: '登入', 'login-fail': '登入失敗', cmd: '下指令', deploy: '派送', schedule: '排程', remote: '遠端控制', blacklist: '黑名單', rule: '視窗規則', usb: 'USB', help: '求助', tray: '托盤', maint: '維護', system: '系統', 'new': '新電腦' };
 function logEvent(kind, machineId, text, extra = {}) {
   try {
     if (fs.existsSync(EVENTS_FILE) && fs.statSync(EVENTS_FILE).size > MAX_EVENTS) {
@@ -146,7 +147,7 @@ function readEvents(maxLines = 5000) {
 let usage = {};
 try { if (fs.existsSync(USAGE_FILE)) usage = JSON.parse(fs.readFileSync(USAGE_FILE, 'utf8')); } catch {}
 let usageDirty = false;
-function saveUsage() { if (!usageDirty) return; usageDirty = false; try { fs.writeFileSync(USAGE_FILE, JSON.stringify(usage)); } catch {} }
+function saveUsage() { if (!usageDirty || frozen) return; usageDirty = false; try { fs.writeFileSync(USAGE_FILE, JSON.stringify(usage)); } catch {} }
 function tickUsage() {
   const today = new Date().toLocaleDateString('sv'); // YYYY-MM-DD 本地
   const now = Date.now();
@@ -846,7 +847,7 @@ async function api(req, res, url) {
     const meta = versionMeta();
     const av = meta.version;
     const agentOld = machines.filter((m) => m.online && m.agentVer && av && m.agentVer !== av).length;
-    return send(res, 200, { now, machines, unacked: state.alerts.filter((a) => !a.acked).length, blv: state.blacklist.version,
+    return send(res, 200, { now, machines, unacked: state.alerts.filter((a) => !a.acked).length, warn: backup.warn(), blv: state.blacklist.version,
       ver: meta.version, date: meta.date, author: AUTHOR, agentVer: av, agentOld });
   }
   if (p === '/api/shot') {
@@ -957,6 +958,7 @@ async function api(req, res, url) {
     }
     return send(res, 200, { schedules: state.schedules });
   }
+  if (p === '/api/backup' || p.startsWith('/api/backup/')) return backup.api(p, req, res, url);
   if (p === '/api/maint' || p.startsWith('/api/maint/')) return maint.api(p, req, res, url);
   if (p === '/api/class' || p.startsWith('/api/class/')) return classApi(p, req, res, url);
   if (p === '/api/packages') {
@@ -1370,11 +1372,27 @@ function updateProgress() {
   try { return JSON.parse(fs.readFileSync(PROG_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; }
 }
 function writeProgress(o) { try { fs.writeFileSync(PROG_FILE, JSON.stringify(o)); } catch {} }
+// 重新啟動伺服器（用排程工作）；不是用排程啟動的就要自己重開
+function restartServer() {
+  if (process.platform !== 'win32') return false;
+  try {
+    const { spawnSync } = require('child_process');
+    if (spawnSync('schtasks.exe', ['/query', '/tn', 'PCWatch Server'], { windowsHide: true, timeout: 15000 }).status !== 0) return false;
+    spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command',
+      "Start-Sleep 2; Stop-ScheduledTask -TaskName 'PCWatch Server'; Start-Sleep 3; Start-ScheduledTask -TaskName 'PCWatch Server'"], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    return true;
+  } catch { return false; }
+}
+const backup = backupLib.create({
+  DATA, config, saveConfig, send, readJson, readBuffer, str, logEvent, notes: startNotes, version: () => versionMeta().version, restart: restartServer,
+  flush: () => { dirty = true; save(); usageDirty = true; saveUsage(); }, freeze: () => { frozen = true; }, extraFiles: () => maint.keepFiles(),
+});
 function triggerServerUpdate() {
   if (updateState.updating) return { ok: false, error: '更新正在進行中' };
   const script = path.join(__dirname, 'update-server.ps1');
   if (!fs.existsSync(script)) return { ok: false, error: '找不到 update-server.ps1' };
   if (process.platform !== 'win32') return { ok: false, error: '自動更版腳本僅支援 Windows 伺服器' };
+  try { backup.run('-update'); } catch (e) { console.error('更新前備份失敗', e.message); }
   updateState.updating = true;
   updateState.lastError = '';
   const runId = 'u' + Date.now().toString(36);

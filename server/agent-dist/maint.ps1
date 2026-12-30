@@ -774,6 +774,65 @@ function Invoke-GameScan($a) {
     return @{ ok = $true; msg = $(if ($l.Count) { '找到：' + (@($hit.Keys) -join '、') } else { '沒有找到常見的遊戲' }); data = @{ games = $l } }
 }
 
+# ---------- 移除軟體 ----------
+function Find-Installed($name) {
+    foreach ($k in 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall') {
+        foreach ($i in @(Get-ChildItem -LiteralPath "Registry::$k" -ErrorAction SilentlyContinue)) {
+            if ([string]$i.GetValue('DisplayName') -ne $name) { continue }
+            @{ key = $i.PSChildName; path = "Registry::$k\$($i.PSChildName)"; msi = ([int]$i.GetValue('WindowsInstaller') -eq 1); quiet = [string]$i.GetValue('QuietUninstallString'); un = [string]$i.GetValue('UninstallString'); fixed = ([int]$i.GetValue('NoRemove') -eq 1) }
+        }
+    }
+}
+# 把「"C:\路徑\x.exe" 參數」拆開；沒加引號的就切到第一個 .exe
+function Split-Command([string]$c) {
+    $c = [Environment]::ExpandEnvironmentVariables($c.Trim())
+    if ($c -match '^"([^"]+)"\s*(.*)$' -or $c -match '^(.+?\.exe)(?:\s+(.*))?$') { return @{ exe = $Matches[1]; arg = [string]$Matches[2] } }
+    return $null
+}
+function Test-Nsis($exe) {
+    try { $f = [IO.File]::OpenRead($exe); try { $b = New-Object byte[] ([math]::Min($f.Length, 1MB)); [void]$f.Read($b, 0, $b.Length); return [Text.Encoding]::ASCII.GetString($b) -match 'Nullsoft|NullsoftInst' } finally { $f.Close() } } catch { return $false }
+}
+function Get-RemoveCommand($s) {
+    if ($s.key -match '^\{[0-9A-Fa-f-]{36}\}$' -and ($s.msi -or $s.un -match 'msiexec')) { return @{ exe = "$env:SystemRoot\System32\msiexec.exe"; arg = "/x $($s.key) /qn /norestart" } }
+    if ($s.quiet) { $c = Split-Command $s.quiet; if ($c) { return $c } }
+    $c = Split-Command $s.un
+    if (-not $c -or -not (Test-Path -LiteralPath $c.exe)) { return $null }
+    if ($c.exe -match '\\unins\d{3}\.exe$') { $c.arg = "$($c.arg) /VERYSILENT /SUPPRESSMSGBOXES /NORESTART".Trim(); return $c }
+    if ($c.exe -match '\\Google\\Chrome\\.+\\setup\.exe$') { $c.arg = "$($c.arg) --force-uninstall"; return $c }
+    if (Test-Nsis $c.exe) { $c.arg = "$($c.arg) /S".Trim(); return $c }
+    return $null
+}
+function Start-Remove($c) {
+    $sp = @{ FilePath = $c.exe; PassThru = $true; WindowStyle = 'Hidden'; ErrorAction = 'Stop' }
+    if ($c.arg) { $sp.ArgumentList = $c.arg }
+    $p = Start-Process @sp
+    $null = $p.Handle   # 不先拿 Handle，等一下可能讀不到結束代碼
+    if (-not $p.WaitForExit(1500000)) { try { $p.Kill() } catch {}; throw '移除程式太久沒有結束，可能在等人按按鈕，請到電腦前手動移除' }
+    return $p.ExitCode
+}
+function Invoke-SwRemove($a) {
+    $n = [string]$a.name
+    if ($n -match '(?i)PCWatch|UltraVNC') { throw '這是 PCWatch 需要的程式，不能從這裡移除' }
+    if ($n -match '(?i)^Microsoft Edge|WebView2') { throw 'Windows 需要這個元件，不能移除' }
+    if ($n -match '(?i)Visual C\+\+.*(Redistributable|Runtime)|Windows Desktop Runtime|\.NET.*Runtime') { throw '這是其他軟體需要的元件，移除後可能會有軟體打不開，所以不移除' }
+    $l = @(Find-Installed $n)
+    if (-not $l.Count) { return @{ ok = $true; msg = "這台沒有「$n」，可能已經移除了"; data = @{ removed = $n } } }
+    $reboot = $false
+    foreach ($s in $l) {
+        if ($s.un -match '(?i)OfficeClickToRun') { throw '這是 Office，請到「維護」的「Office」分頁移除' }
+        $c = if ($s.fixed) { $null } else { Get-RemoveCommand $s }
+        if (-not $c) { throw "「$n」沒有提供背景移除的方式，請到電腦前手動移除" }
+        $code = Start-Remove $c
+        if ($code -in 3010, 1641) { $reboot = $true }
+        elseif ($code -eq 1618) { throw '這台正在安裝或移除別的軟體，請稍後再試' }
+        # 有些移除程式會先結束、再由另一個程式慢慢刪，所以看它有沒有真的從清單消失
+        for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath $s.path); $i++) { Start-Sleep -Seconds 2 }
+        if (Test-Path -LiteralPath $s.path) { throw "移除程式跑完了，但「$n」還在$(if ($code) { "（代碼 $code）" })，請到電腦前確認" }
+    }
+    $d = @{ removed = $n }; if ($reboot) { $d.reboot = $true }
+    return @{ ok = $true; msg = "已移除「$n」" + $(if ($reboot) { '，需要重新開機' } else { '' }); data = $d }
+}
+
 function Invoke-Maint($a) {
     try {
         switch ([string]$a.op) {
@@ -793,6 +852,7 @@ function Invoke-Maint($a) {
             { $_ -like 'acct-*' } { return Invoke-Acct $a }
             'lock-set' { return Invoke-LockSet $a }
             'lock-off' { return Invoke-LockOff }
+            'sw-remove' { return Invoke-SwRemove $a }
             'lock-log' { return Invoke-LockLog }
             'game-scan' { return Invoke-GameScan $a }
             default { return @{ ok = $false; msg = "不認識的維護動作：$($a.op)" } }

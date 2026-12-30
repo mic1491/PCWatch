@@ -118,6 +118,8 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .group-h::before{content:"";width:5px;height:18px;border-radius:3px;background:linear-gradient(#6067ee,#4f46e5)}
 .ipl{display:block;font-variant-numeric:tabular-nums}
 .ipl i{display:inline-block;font-style:normal;font-size:10.5px;font-weight:700;color:var(--brand2);background:var(--brandsoft);border-radius:5px;padding:0 5px;margin-right:6px;line-height:16px}
+.wbar{background:#fef2f2;color:#991b1b;border:1px solid #fecaca;border-radius:12px;padding:10px 16px;margin-bottom:8px;font-weight:600;overflow-wrap:anywhere}.wbar.ok{background:#f0fdf4;color:#166534;border-color:#bbf7d0}
+input[type=time]{border:1px solid #dde3ef;border-radius:var(--r2);padding:7px 10px;font:inherit}
 .mtabs{margin-bottom:14px}
 .mform{display:grid;gap:14px;margin:16px 0}.mform[hidden]{display:none}
 .mform label,.mgrid label{display:block;font-weight:600}
@@ -329,6 +331,7 @@ dl{grid-template-columns:92px 1fr}
     <button data-view="deploy"><span class="ni">📦</span>派送</button>
     <div class="grp">系統</div>
     <button data-view="stats"><span class="ni">📊</span>統計紀錄</button>
+    <button data-view="backup"><span class="ni">💾</span>備份</button>
     <button data-view="setup"><span class="ni">⬇️</span>安裝說明</button>
   </nav>
   <div class="side-foot">
@@ -582,6 +585,35 @@ dl{grid-template-columns:92px 1fr}
       <div id="evList"></div>
     </div>
   </section>
+  <section id="v-backup" hidden>
+    <div class="panel">
+      <h3>備份</h3>
+      <p id="bkLast"></p>
+      <div class="clsrow"><button class="pri" id="bkRun">立即備份</button><span>每天</span><input type="time" id="bkTime"><span>自動備份到這台伺服器</span></div>
+      <p class="muted">包含電腦清單、群組、標準設定、排程、黑名單、金鑰和紀錄。不含派送的安裝檔和教室傳過的檔案。每天的留 14 份，每月的留 6 份。</p>
+      <div id="bkList"></div>
+    </div>
+    <div class="panel">
+      <h3>備份密碼</h3>
+      <p id="bkKey"></p>
+      <div class="mgrid"><label>備份密碼<input type="password" id="bkPw" autocomplete="new-password"></label><label>再輸入一次<input type="password" id="bkPw2" autocomplete="new-password"></label><div class="mend"><button id="bkPwSave">設定密碼</button></div></div>
+      <p class="muted">寄出和下載的備份都會用這個密碼加密。<b>忘記就打不開</b>，請抄下來收好。改了密碼，舊的檔案還是用舊密碼打開。</p>
+    </div>
+    <div class="panel">
+      <h3>寄到信箱</h3>
+      <label class="mline"><input type="checkbox" id="bkOn"> 備份後寄一份到信箱</label>
+      <div class="mgrid"><label>收件信箱<input type="text" id="bkTo" autocomplete="off"></label><label>多久寄一次<select id="bkFreq"><option value="day">每天</option><option value="week">每週</option><option value="month">每月</option></select></label></div>
+      <div class="mgrid"><label>寄信用的 Gmail<input type="text" id="bkUser" autocomplete="off"></label><label>應用程式密碼<input type="password" id="bkPass" autocomplete="new-password"></label></div>
+      <p class="muted">應用程式密碼是 16 個字母，不是平常登入的密碼。要先開啟兩步驟驗證，再到<a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Google 的應用程式密碼頁面</a>產生。</p>
+      <details><summary class="muted">不是用 Gmail</summary><div class="mgrid"><label>寄信主機<input type="text" id="bkHost"></label><label>連接埠<input type="text" id="bkPort"></label></div></details>
+      <div class="clsrow mact"><button class="pri" id="bkSave">儲存</button><button id="bkMail">現在寄一份</button><span class="muted" id="bkMailSt"></span></div>
+    </div>
+    <div class="panel">
+      <h3>用備份檔還原</h3>
+      <p class="muted">換伺服器或信箱裡的備份要還原時用。上面清單裡的備份，直接按「還原」就好。</p>
+      <div class="clsrow"><input type="file" id="bkFile" accept=".pcwbak,.gz"><input type="password" id="bkFPw" placeholder="備份密碼" autocomplete="off"><button class="danger" id="bkUp">還原</button></div>
+    </div>
+  </section>
   <section id="v-setup" hidden><div id="setupBox"></div></section>
 </main>
 </div><!-- /content -->
@@ -684,7 +716,7 @@ let view = 'pcs';
 $$('nav button').forEach((b) => (b.onclick = () => {
   view = b.dataset.view;
   $$('nav button').forEach((x) => x.classList.toggle('on', x === b));
-  for (const v of ['pcs', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'setup']) $('#v-' + v).hidden = v !== view;
+  for (const v of ['pcs', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'backup', 'setup']) $('#v-' + v).hidden = v !== view;
   if (view === 'alerts') loadAlerts();
   if (view === 'bl') loadBl();
   if (view === 'setup') loadSetup();
@@ -694,6 +726,7 @@ $$('nav button').forEach((b) => (b.onclick = () => {
   if (view === 'maint') loadMaint();
   if (view === 'auto') loadAuto();
   if (view === 'stats') loadStats();
+  if (view === 'backup') loadBackup();
 }));
 
 // ---------- 電腦清單 ----------
@@ -706,6 +739,7 @@ async function refresh() {
     const on = machines.filter((m) => m.online).length;
     $('#hstat').textContent = `在線 ${on} ／ 共 ${machines.length} 台`;
     if (s.ver) $('#hver').textContent = `v${s.ver}`;
+    renderWarn(s.warn || []);
     const ab = $('#abadge'); ab.hidden = !s.unacked; ab.textContent = s.unacked;
     renderGrid();
     if (view === 'alerts') loadAlerts();
@@ -852,6 +886,31 @@ $('#batch').onclick = (e) => {
 
 // ---------- 詳細資料 ----------
 let cur = null, curData = null, tab = 'info';
+// 概要裡的軟體移除
+let swOpen = false, swFind = ''; const swRm = new Map();
+const swBtn = (id, n) => { const s = swRm.get(id + '|' + n); return !s ? `<button class="mini danger" data-swrm="${esc(n)}">移除</button>` : s.run ? '<span class="muted">移除中…</span>' : `<span class="muted">${esc(s.msg)}</span> <button class="mini" data-swrm="${esc(n)}">再試</button>`; };
+function swFilter() { $$('#swTbl [data-sn]').forEach((r) => (r.hidden = !r.dataset.sn.toLowerCase().includes(swFind.toLowerCase()))); }
+const swRow = (id, n) => { if (cur !== id) return; const r = $$('#swTbl [data-sn]').find((x) => x.dataset.sn === n); if (r) r.lastElementChild.innerHTML = swBtn(id, n); };
+async function swRemove(id, n) {
+  const m = machines.find((x) => x.id === id); if (!m) return;
+  if (!m.online) return toast('這台不在線');
+  if (!confirm(`從「${pcName(m)}」移除「${n}」？\n正在使用的話會被關掉，沒存檔的內容會不見。`)) return;
+  const k = id + '|' + n; swRm.set(k, { run: true }); swRow(id, n);
+  let msg = '沒有收到結果，請到「維護」看';
+  try {
+    const { jid } = await api('/api/maint/run', { op: 'sw-remove', ids: [id], name: n });
+    for (let i = 0; i < 900; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const j = (await api('/api/class?page=maint')).jobs.find((x) => x.jid === jid), t = j && j.targets[0]; if (!t) break;
+      if (t.st === 'ok') { swRm.delete(k); toast(`${pcName(m)}：${t.msg}`); if (cur === id) { const r = $$('#swTbl [data-sn]').find((x) => x.dataset.sn === n); if (r) r.remove(); } return; }
+      if (t.st === 'fail' || t.st === 'offline') { msg = t.msg; break; }
+    }
+  } catch (e) { msg = e.message; }
+  swRm.set(k, { msg }); swRow(id, n); toast(`${pcName(m)}：${msg}`);
+}
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-swrm]'); if (b) swRemove(cur, b.dataset.swrm); });
+document.addEventListener('input', (e) => { if (e.target.id === 'swQ') { swFind = e.target.value; swFilter(); } });
+document.addEventListener('toggle', (e) => { if (e.target.id === 'swDet') { swOpen = e.target.open; swFilter(); } }, true);
 function openDrawer(id) { cur = id; curData = null; $('#dwrap').classList.add('open'); setTab('info'); $('#t-info').innerHTML = '<p class="muted">載入中…</p>'; loadDrawer(); }
 function closeDrawer() { cur = null; $('#dwrap').classList.remove('open'); }
 $('#dClose').onclick = closeDrawer; $('#shade').onclick = closeDrawer;
@@ -985,7 +1044,7 @@ function renderInfo(d, s, m, inv, st) {
     <dt>管理員帳號</dt><dd>${(sec.admins && sec.admins.length) ? sec.admins.map((a) => esc(a.replace(/^.*\\/, ''))).join('、') : '—'}</dd>
   </dl></div>
   <div class="panel"><h3>已安裝軟體 <span class="muted">(${sw.length})</span></h3>
-    ${sw.length ? `<details><summary>展開清單</summary><table><tr><th>名稱</th><th>版本</th><th>發行者</th></tr>${sw.map((x) => `<tr><td>${esc(x.n)}</td><td>${esc(x.v)}</td><td class="muted">${esc(x.pub)}</td></tr>`).join('')}</table></details>` : '<p class="muted">尚未盤點</p>'}
+    ${sw.length ? `<details id="swDet" ${swOpen ? 'open' : ''}><summary>展開清單</summary><input type="search" id="swQ" placeholder="搜尋軟體" value="${esc(swFind)}" style="width:100%;margin:10px 0"><table id="swTbl"><tr><th>名稱</th><th>版本</th><th>發行者</th><th></th></tr>${sw.map((x) => `<tr data-sn="${esc(x.n)}"><td>${esc(x.n)}</td><td>${esc(x.v)}</td><td class="muted">${esc(x.pub)}</td><td>${swBtn(m.id, x.n)}</td></tr>`).join('')}</table></details>` : '<p class="muted">尚未盤點</p>'}
   </div>
   <div class="panel"><dl>
     <dt>首次加入</dt><dd>${fmtT(m.firstSeen)}</dd>
@@ -1243,6 +1302,42 @@ function loadDeploy() {
   if (opts.some((o) => o.v === cur)) $('#depTarget').value = cur;
   loadPkgs();
 }
+// ---------- 備份 ----------
+let warnKey = '';
+function renderWarn(w) {
+  const k = JSON.stringify(w); if (k === warnKey) return; warnKey = k;
+  let d = $('#warnBar'); if (!d) { d = document.createElement('div'); d.id = 'warnBar'; $('#v-pcs').parentNode.prepend(d); }
+  d.innerHTML = w.map((x) => `<div class="wbar ${x.ok ? 'ok' : ''}"><span>${esc(x.text)}</span></div>`).join('') + (w.length ? '<div class="clsrow" style="margin-bottom:14px"><button class="mini" id="wGo">看備份</button><button class="mini" id="wOk">知道了</button></div>' : '');
+  if (w.length) { $('#wGo').onclick = () => $('nav [data-view=backup]').click(); $('#wOk').onclick = async () => { d.innerHTML = ''; await api('/api/backup/ack', {}).catch(() => {}); }; }
+}
+let BK = null;
+async function loadBackup(keep) {
+  try { BK = await api('/api/backup'); } catch { return; }
+  const t = (x) => new Date(x).toLocaleString('zh-TW', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  $('#bkLast').innerHTML = (BK.last.ok ? `上次備份：<b>${t(BK.last.ok)}</b>` : '還沒備份過，伺服器啟動後約半分鐘會自動做第一份') + (BK.last.err ? ` <span class="tag fail">失敗：${esc(BK.last.err)}</span>` : '');
+  $('#bkList').innerHTML = BK.list.length ? `<div class="mtbl"><table><tr><th>時間</th><th>大小</th><th></th></tr>${BK.list.map((x) => `<tr><td>${esc(x.at)} ${x.kind ? `<span class="muted">${x.kind === '-before' ? '還原之前' : '更新之前'}</span>` : ''}</td><td>${fmtSize(x.size)}</td><td><div class="clsrow"><button class="mini" data-bd="${x.name}">下載</button><button class="mini" data-br="${x.name}">還原</button></div></td></tr>`).join('')}</table></div>` : '';
+  $('#bkKey').innerHTML = BK.hasKey ? '<span class="tag ok">已設定</span>' : '<span class="tag warn">還沒設定</span> 設定後才能寄出或下載';
+  $('#bkMailSt').innerHTML = BK.last.mailErr ? `<span class="tag fail">寄送失敗</span> ${esc(BK.last.mailErr)}` : BK.last.mail ? '上次寄出：' + t(BK.last.mail) : '';
+  if (keep) return;
+  const m = BK.mail; $('#bkTime').value = BK.time; $('#bkOn').checked = m.on; $('#bkTo').value = m.to; $('#bkFreq').value = m.freq; $('#bkUser').value = m.user; $('#bkPass').value = ''; $('#bkPass').placeholder = m.hasPass ? '已儲存，不更改就留空' : ''; $('#bkHost').value = m.host; $('#bkPort').value = m.port;
+}
+const bkSave = async (quiet) => { try { await api('/api/backup/settings', { time: $('#bkTime').value, mail: { on: $('#bkOn').checked, to: $('#bkTo').value, freq: $('#bkFreq').value, user: $('#bkUser').value, pass: $('#bkPass').value, host: $('#bkHost').value, port: $('#bkPort').value } }); if (!quiet) toast('已儲存'); await loadBackup(); return true; } catch (e) { toast('失敗：' + e.message); return false; } };
+$('#bkSave').onclick = () => bkSave();
+$('#bkTime').onchange = async (e) => { try { const m = BK.mail; await api('/api/backup/settings', { time: e.target.value, mail: m }); BK.time = e.target.value; toast('已儲存'); } catch (err) { toast('失敗：' + err.message); } };
+$('#bkRun').onclick = async (e) => { e.target.disabled = true; try { await api('/api/backup/run', {}); toast('備份完成'); await loadBackup(true); } catch (err) { toast('失敗：' + err.message); } e.target.disabled = false; };
+$('#bkMail').onclick = async (e) => { e.target.disabled = true; if (await bkSave(true)) { $('#bkMailSt').textContent = '寄送中…'; try { await api('/api/backup/mail', {}); toast('已寄出，請到信箱確認'); } catch (err) { toast('失敗：' + err.message); } await loadBackup(true); } e.target.disabled = false; };
+$('#bkPwSave').onclick = async () => { const p = $('#bkPw').value; if (p.length < 8) return toast('備份密碼至少 8 個字'); if (p !== $('#bkPw2').value) return toast('兩次密碼不一樣'); if (!confirm('已經把備份密碼抄下來了嗎？\n忘記就打不開備份。')) return; try { await api('/api/backup/password', { password: p }); $('#bkPw').value = $('#bkPw2').value = ''; toast('已設定'); loadBackup(true); } catch (e) { toast('失敗：' + e.message); } };
+function bkRestored(j) { alert(j.auto ? '備份檢查正常，伺服器正在重新啟動，約 15 秒後畫面會重新整理。\n要用備份當時的管理密碼登入。' : '備份檢查正常。請重新啟動伺服器，還原才會完成。\n在重新啟動之前，做的更改都不會保存。'); if (j.auto) setTimeout(() => location.reload(), 15000); }
+const bkAsk = '所有電腦清單、設定和管理密碼都會回到備份當時。\n目前的資料會先自動備份一份。\n\n確定還原？';
+$('#bkList').onclick = async (e) => {
+  const d = e.target.dataset;
+  if (d.bd) { if (!BK.hasKey) return toast('請先設定備份密碼'); const a = document.createElement('a'); a.href = '/api/backup/download?name=' + encodeURIComponent(d.bd); a.download = ''; document.body.append(a); a.click(); a.remove(); }
+  if (d.br && confirm(bkAsk)) { try { bkRestored(await api('/api/backup/restore', { name: d.br })); } catch (err) { toast('失敗：' + err.message); } }
+};
+$('#bkUp').onclick = async () => {
+  const f = $('#bkFile').files[0]; if (!f) return toast('請先選備份檔'); if (!confirm(bkAsk)) return;
+  try { const r = await fetch('/api/backup/restore-upload', { method: 'POST', headers: { 'X-Backup-Pass': encodeURIComponent($('#bkFPw').value) }, body: f }), j = await r.json(); if (!r.ok) throw new Error(j.error); $('#bkFPw').value = ''; bkRestored(j); } catch (e) { toast('失敗：' + e.message); }
+};
 // ---------- 教室 ----------
 let clsSel = new Set(), clsQ = [], clsJobs = [], clsApps = [], clsMax = 300 * 1048576, clsTimer = null, clsBusy = false, clsScanItems = [], clsOpenJobs = new Set();
 const fmtSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
