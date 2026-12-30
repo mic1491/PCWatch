@@ -678,6 +678,7 @@ function summary(m, now) {
     cpu: s.cpu, mem: s.memTotal ? Math.round((s.memUsed / s.memTotal) * 100) : null,
     rx: L.net ? L.net.rx : 0, tx: L.net ? L.net.tx : 0,
     os: inv.os ? `${inv.os.replace(/^Microsoft /, '')} ${inv.ver || ''}`.trim() : '',
+    osb: str(inv.build, 30),
     alerts: state.alerts.filter((a) => !a.acked && a.machineId === m.id).length,
     shotAt: L.shot ? L.shot.at : 0,
     fg: L.act && now - L.act.at < 30000 ? L.act.fg : '',

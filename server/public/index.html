@@ -98,6 +98,8 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .pc .nm{font-weight:700;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-.2px;font-size:14px}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--off);flex:none}
 .dot.on{background:var(--ok);box-shadow:0 0 0 4px rgba(34,197,94,.18)}
+.nmw .usrr{display:flex;align-items:center;gap:6px;min-width:0}.nmw .usrr .usr{flex:0 1 auto;min-width:0}
+.nmw .osv{flex:none;display:inline-block;font-size:10.5px;line-height:1;font-weight:600;color:#5b6478;background:#eef1f8;border-radius:6px;padding:3px 6px;white-space:nowrap}
 .pc .meta{color:var(--sub);font-size:12px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .pc .bars{display:flex;gap:12px;margin-top:5px;line-height:1.35;font-size:11.5px;color:var(--sub)}
 .bar{flex:1}
@@ -777,7 +779,7 @@ $('#groups').onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) {
 function visible() {
   const q = $('#q').value.trim().toLowerCase();
   return machines.filter((m) => (!group || m.group === group) && (!$('#onlyOnline').checked || m.online) &&
-    (!q || [m.name, m.label, m.ip, ...(m.ips || []).map((x) => x.ip), m.mac, m.user, m.group].join(' ').toLowerCase().includes(q)));
+    (!q || [m.name, m.label, m.ip, ...(m.ips || []).map((x) => x.ip), m.mac, m.user, m.group, m.os, osShort(m)].join(' ').toLowerCase().includes(q)));
 }
 // 只有一個 IP 就照舊顯示；內外網不同時分開標示
 const multiIp = (m) => (m.ips || []).length > 1;
@@ -787,10 +789,13 @@ const ipPlain = (m) => (multiIp(m) ? m.ips.map((x) => `${x.t} ${x.ip}`).join(' �
 const cLow = (c) => c.free < 10 || c.used > 90;
 const cBar = (c) => `<div class="bar cbar" title="C 槽已用 ${c.used}%"><span>C 槽</span><i><b class="${cLow(c) ? 'hi' : ''}" style="width:${c.used}%"></b></i><span class="${cLow(c) ? 'low' : ''}">剩 ${gb(c.free)} / ${c.size} GB</span></div>`;
 const gb = (v) => (v >= 10 ? Math.round(v) : v);
+// 系統版本小標籤，例：Win 11 26H2；滑鼠移上去看完整名稱
+const osShort = (m) => { const x = /Windows\s+(Server\s+\d+|\d+(?:\.\d+)?)/i.exec(m.os || ''); if (!x) return ''; const v = /\b(\d\dH\d|\d{4})$/.exec(m.os); return /^Server/i.test(x[1]) ? x[1] : 'Win ' + x[1] + (v ? ' ' + v[1] : ''); };
+const osTag = (m) => { const t = osShort(m); return t ? `<span class="osv" title="${esc(m.os)}${m.osb ? `（組建 ${esc(m.osb)}）` : ''}">${esc(t)}</span>` : ''; };
 function card(m) {
   const cpu = m.cpu ?? 0, mem = m.mem ?? 0;
   return `<div class="pc ${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}">
-    <div class="top"><span class="pcic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg><span class="dot ${m.online ? 'on' : ''}"></span>${m.alerts ? `<span class="alert" title="${m.alerts} 則待處理警示">${m.alerts}</span>` : ''}</span><span class="nmw"><span class="nm" title="${esc(m.name)}">${esc(m.label || m.name)}</span><span class="usr">${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : '離線 · ' + ago(m.lastSeen)}</span></span><input type="checkbox" title="勾選後可一次對多台下指令" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></div>
+    <div class="top"><span class="pcic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg><span class="dot ${m.online ? 'on' : ''}"></span>${m.alerts ? `<span class="alert" title="${m.alerts} 則待處理警示">${m.alerts}</span>` : ''}</span><span class="nmw"><span class="nm" title="${esc(m.name)}">${esc(m.label || m.name)}</span><span class="usrr"><span class="usr">${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : '離線 · ' + ago(m.lastSeen)}</span>${osTag(m)}</span></span><input type="checkbox" title="勾選後可一次對多台下指令" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></div>
     ${multiIp(m) ? `${m.label ? `<div class="meta">${esc(m.name)}</div>` : ''}<div class="meta ips">${ipTags(m)}</div>` : `<div class="meta">${esc(m.ip)}${m.label ? ' · ' + esc(m.name) : ''}</div>`}
     ${m.online ? `<div class="fg" title="${esc(m.fg)}"><i class="win"></i>${m.fg ? esc(m.fg) : '<span class="muted">—</span>'}${m.idle != null && m.idle >= 300 ? ` <span class="idle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</div>
     <div class="bars"><div class="bar">CPU ${cpu}%<i><b class="${cpu > 85 ? 'hi' : ''}" style="width:${cpu}%"></b></i></div><div class="bar">記憶體 ${mem}%<i><b class="${mem > 90 ? 'hi' : ''}" style="width:${mem}%"></b></i></div></div>
@@ -805,7 +810,7 @@ function row(m) {
   const pct = (v, hi) => m.online ? `<span class="lp"><i><b class="${v > hi ? 'hi' : ''}" style="width:${v}%"></b></i>${v}%</span>` : '';
   return `<tr class="${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}">
     <td class="ck"><input type="checkbox" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></td>
-    <td class="ln" title="${esc(m.name)}"><span class="dot ${m.online ? 'on' : ''}"></span><b>${esc(m.label || m.name)}</b>${m.alerts ? ` <span class="tag kill">⚠ ${m.alerts}</span>` : ''}</td>
+    <td class="ln" title="${esc(m.name)}${m.os ? `\n${esc(m.os)}` : ''}"><span class="dot ${m.online ? 'on' : ''}"></span><b>${esc(m.label || m.name)}</b>${m.alerts ? ` <span class="tag kill">⚠ ${m.alerts}</span>` : ''}</td>
     <td>${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : '離線 · ' + ago(m.lastSeen)}</td>
     <td class="h1 ips" title="${esc(ipPlain(m))}">${multiIp(m) ? ipTags(m) : esc(m.ip)}</td>
     <td class="lf h1" title="${esc(m.fg)}">${m.online ? esc(m.fg || '—') : ''}${idle ? ` <span class="lidle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</td>
