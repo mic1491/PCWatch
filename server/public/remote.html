@@ -23,6 +23,7 @@ button.danger{color:#ffb4b4;border-color:#6b4a4a}
   <span id="status">連線中…</span>
   <span class="sp"></span>
   <label><input type="checkbox" id="viewonly"> 只看不控制</label>
+  <button id="refresh" title="畫面有殘影時按這裡，會重新抓一次整個螢幕">重整畫面</button>
   <button id="cad">送出 Ctrl+Alt+Del</button>
   <button id="reconnect">重新連線</button>
   <button class="danger" id="close">關閉</button>
@@ -32,12 +33,31 @@ button.danger{color:#ffb4b4;border-color:#6b4a4a}
 <script type="module">
 import RFBmod from './novnc.js';
 const RFB = (RFBmod && RFBmod.default) ? RFBmod.default : RFBmod;
+// 殘影處理 1：不用 CopyRect。UltraVNC 只回報「視窗搬到哪」，搬移時容易留下舊畫面，改成直接送新畫面
+const sendEncs = RFB.messages.clientEncodings;
+RFB.messages.clientEncodings = (sock, encs) => sendEncs(sock, encs.filter((x) => x !== 1));
+// 殘影處理 2：UltraVNC 比對畫面會漏掉小變化，所以操作停下來時、以及固定每 8 秒，要求重抓整個螢幕
+const FULL_EVERY = 8000, FULL_GAP = 2000, SETTLE = 600;
+let lastFull = 0, settleTimer = null;
+function fullRefresh(force) {
+  if (!rfb || !online || (!force && (document.hidden || Date.now() - lastFull < FULL_GAP))) return;
+  const c = document.querySelector('#screen canvas'); if (!c || !c.width) return;
+  lastFull = Date.now();
+  RFB.messages.fbUpdateRequest(rfb._sock, false, 0, 0, c.width, c.height);
+}
+function settle() {
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => fullRefresh(false), Math.max(SETTLE, FULL_GAP - (Date.now() - lastFull) + 50));
+}
+for (const ev of ['mousedown', 'mouseup', 'wheel', 'keyup', 'touchend']) document.getElementById('screen').addEventListener(ev, settle, { capture: true, passive: true });
+setInterval(() => { if (Date.now() - lastFull >= FULL_EVERY) fullRefresh(false); }, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) fullRefresh(true); });
 const q = new URLSearchParams(location.search);
 const id = q.get('id'), name = q.get('name') || '';
 document.getElementById('title').textContent = '遠端控制：' + name;
 document.title = '遠端控制 - ' + name;
 const statusEl = document.getElementById('status'), msgEl = document.getElementById('msg');
-let rfb = null, autoPw = '', triedAuto = false;
+let rfb = null, online = false, autoPw = '', triedAuto = false;
 function setStatus(t, err) { statusEl.textContent = t; statusEl.style.color = err ? '#ff9a9a' : '#9aa1ae'; }
 
 async function loadCred() {
@@ -49,7 +69,7 @@ async function loadCred() {
 
 function connect() {
   if (rfb) { try { rfb.disconnect(); } catch (e) {} rfb = null; }
-  triedAuto = false;
+  triedAuto = false; online = false;
   msgEl.textContent = '';
   document.getElementById('screen').innerHTML = '';
   setStatus('連線中…');
@@ -57,10 +77,14 @@ function connect() {
   const url = `${proto}://${location.host}/api/vnc?id=${encodeURIComponent(id)}`;
   try {
     rfb = new RFB(document.getElementById('screen'), url, {});
+    const me = rfb;
     rfb.scaleViewport = true;
+    rfb.qualityLevel = 8;   // 預設 6，文字邊緣的壓縮雜點較明顯
     rfb.viewOnly = document.getElementById('viewonly').checked;
-    rfb.addEventListener('connect', () => setStatus('已連線'));
+    rfb.addEventListener('connect', () => { online = true; lastFull = Date.now(); setStatus('已連線'); });
     rfb.addEventListener('disconnect', async (e) => {
+      if (rfb !== me) return;   // 已經按重新連線，舊連線的事件不管
+      online = false;
       setStatus('已斷線', true);
       msgEl.innerHTML = '連線中斷。<br>請確認這台電腦已安裝 VNC 伺服器、在線、而且防火牆允許。<br>按「重新連線」再試。';
       try {
@@ -85,6 +109,7 @@ function connect() {
 }
 document.getElementById('viewonly').onchange = (e) => { if (rfb) rfb.viewOnly = e.target.checked; };
 document.getElementById('cad').onclick = () => { if (rfb) rfb.sendCtrlAltDel(); };
+document.getElementById('refresh').onclick = () => fullRefresh(true);
 document.getElementById('reconnect').onclick = connect;
 document.getElementById('close').onclick = () => window.close();
 loadCred().then(connect);

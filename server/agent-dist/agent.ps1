@@ -683,7 +683,7 @@ function Ensure-UvncConfig {
             if (-not (Test-Path $f)) { continue }
             $old = [IO.File]::ReadAllText($f, $enc)
             $new = $old
-            $want = @(@('admin', 'DisableTrayIcon', '1'), @('admin', 'AllowLoopback', '1'), @('admin', 'Secure', '0'))
+            $want = @(@('admin', 'DisableTrayIcon', '1'), @('admin', 'AllowLoopback', '1'), @('admin', 'Secure', '0'), @('poll', 'TurboMode', '0'))
             if ($pw) { $want += ,@('ultravnc', 'passwd', $pw) }
             foreach ($k in $want) {
                 $cur = Set-IniValue $new $k[0] $k[1] $k[2]

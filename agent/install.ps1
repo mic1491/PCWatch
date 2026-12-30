@@ -173,7 +173,7 @@ if (-not $SkipVnc -and $VncPass) {
         # 寫入 ultravnc.ini（自動加密密碼、隱藏工作列圖示、固定 5900 埠）
         Stop-Service $svc -ErrorAction SilentlyContinue
         $hexPw = ConvertTo-VncPassHex $VncPass
-        $ini = "[ultravnc]`r`npasswd=$hexPw`r`n[admin]`r`nDisableTrayIcon=1`r`nAllowLoopback=1`r`nPortNumber=5900`r`nAutoPortSelect=0`r`n"
+        $ini = "[ultravnc]`r`npasswd=$hexPw`r`n[admin]`r`nDisableTrayIcon=1`r`nAllowLoopback=1`r`nPortNumber=5900`r`nAutoPortSelect=0`r`n[poll]`r`nTurboMode=0`r`n"
         Set-Content -Path (Join-Path $vncDir 'ultravnc.ini') -Value $ini -Encoding ASCII
         # UltraVNC 1.8 起以服務執行時只讀 ProgramData 這份；沒有的話它會自己從安裝資料夾複製過去
         $shared = Join-Path $env:ProgramData 'UltraVNC\ultravnc.ini'

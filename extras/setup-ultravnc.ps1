@@ -95,7 +95,7 @@ if (-not (Get-Service $svc -ErrorAction SilentlyContinue)) {
 # ---------- 寫入設定（密碼、隱藏圖示、固定 5900 埠）----------
 if (-not ($IniContent -and $IniContent.Trim()) -and $VncPassword) {
     $hexPw = ConvertTo-VncPassHex $VncPassword
-    $IniContent = "[ultravnc]`r`npasswd=$hexPw`r`n[admin]`r`nDisableTrayIcon=1`r`nAllowLoopback=1`r`nPortNumber=5900`r`nAutoPortSelect=0`r`n"
+    $IniContent = "[ultravnc]`r`npasswd=$hexPw`r`n[admin]`r`nDisableTrayIcon=1`r`nAllowLoopback=1`r`nPortNumber=5900`r`nAutoPortSelect=0`r`n[poll]`r`nTurboMode=0`r`n"
 }
 if ($IniContent -and $IniContent.Trim()) {
     Stop-Service $svc -ErrorAction SilentlyContinue
