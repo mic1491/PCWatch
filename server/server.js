@@ -973,6 +973,7 @@ async function api(req, res, url) {
     }
     return send(res, 200, { schedules: state.schedules });
   }
+  if (p === '/api/debug' || p.startsWith('/api/debug/')) return debug.api(p, req, res);
   if (p === '/api/backup' || p.startsWith('/api/backup/')) return backup.api(p, req, res, url);
   if (p === '/api/maint' || p.startsWith('/api/maint/')) return maint.api(p, req, res, url);
   if (p === '/api/class' || p.startsWith('/api/class/')) return classApi(p, req, res, url);
@@ -1191,10 +1192,12 @@ const STATIC = {
   '/remote.html': ['remote.html', 'text/html; charset=utf-8'],
   '/novnc.js': ['novnc.js', 'text/javascript; charset=utf-8'],
 };
+const debug = require('./debug.js')({ state, config, send, readJson, str, logEvent, clientIp, touch: () => { dirty = true; }, version: () => versionMeta().version, baseUrl: (req) => pickServerUrl(req) });
 const handler = async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    if (await debug.pub(req, res, url)) return;
     const st = STATIC[url.pathname];
     if (st) {
       const hdr = { 'Content-Type': st[1], 'Cache-Control': 'no-store' };

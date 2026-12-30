@@ -120,6 +120,10 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .ipl i{display:inline-block;font-style:normal;font-size:10.5px;font-weight:700;color:var(--brand2);background:var(--brandsoft);border-radius:5px;padding:0 5px;margin-right:6px;line-height:16px}
 .wbar{background:#fef2f2;color:#991b1b;border:1px solid #fecaca;border-radius:12px;padding:10px 16px;margin-bottom:8px;font-weight:600;overflow-wrap:anywhere}.wbar.ok{background:#f0fdf4;color:#166534;border-color:#bbf7d0}
 input[type=time]{border:1px solid #dde3ef;border-radius:var(--r2);padding:7px 10px;font:inherit}
+.dbgcmd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}.dbgcmd code{flex:1;min-width:min(100%,260px);background:#0f172a;color:#e2e8f0;padding:12px 14px;border-radius:10px;overflow-wrap:anywhere;user-select:all}
+.sticky{background:#fff9d6}.sticky textarea{width:100%;border:1px solid #e5d98a;border-radius:var(--r2);padding:10px 13px;font:inherit;background:#fffdf0;color:var(--ink);margin:8px 0;resize:vertical}
+.dbg pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;max-height:420px;overflow:auto;margin:8px 0}
+.dbg{border-bottom:1px solid var(--line);padding:12px 0}.dbg:last-child{border-bottom:0}
 .mtabs{margin-bottom:14px}
 .mform{display:grid;gap:14px;margin:16px 0}.mform[hidden]{display:none}
 .mform label,.mgrid label{display:block;font-weight:600}
@@ -332,6 +336,7 @@ dl{grid-template-columns:92px 1fr}
     <div class="grp">系統</div>
     <button data-view="stats"><span class="ni">📊</span>統計紀錄</button>
     <button data-view="backup"><span class="ni">💾</span>備份</button>
+    <button data-view="debug"><span class="ni">🩹</span>除錯</button>
     <button data-view="setup"><span class="ni">⬇️</span>安裝說明</button>
   </nav>
   <div class="side-foot">
@@ -614,6 +619,21 @@ dl{grid-template-columns:92px 1fr}
       <div class="clsrow"><input type="file" id="bkFile" accept=".pcwbak,.gz"><input type="password" id="bkFPw" placeholder="備份密碼" autocomplete="off"><button class="danger" id="bkUp">還原</button></div>
     </div>
   </section>
+  <section id="v-debug" hidden>
+    <div class="panel">
+      <h3>檢查有問題的電腦</h3>
+      <p>在那台電腦對「開始」按右鍵 →「終端機（系統管理員）」，貼上這行，按 Enter。約 30 秒後結果會出現在下面。</p>
+      <div class="dbgcmd"><code id="dbCmd"></code><button class="pri" id="dbCopy">複製</button></div>
+      <p class="muted">只檢查，不更改設定，也不會傳出金鑰。這行指令 <span id="dbUntil"></span> 前有效。<button class="mini" id="dbNew">換一組新的</button></p>
+      <details><summary class="muted">指令不能執行，想手動貼錯誤訊息</summary><p>在那台電腦的瀏覽器打開這個網址，不用登入，貼上就會傳到這裡：</p><div class="dbgcmd"><code id="dbUrl"></code><button id="dbCopy2">複製</button></div></details>
+    </div>
+    <div class="panel sticky">
+      <h3>便利貼</h3>
+      <input type="text" id="dbName" placeholder="哪一台電腦（選填）" style="width:100%"><textarea id="dbText" rows="4" placeholder="把錯誤訊息貼在這裡"></textarea>
+      <button id="dbAdd">貼上</button>
+    </div>
+    <div class="panel"><h3>結果</h3><div id="dbList"></div></div>
+  </section>
   <section id="v-setup" hidden><div id="setupBox"></div></section>
 </main>
 </div><!-- /content -->
@@ -716,7 +736,7 @@ let view = 'pcs';
 $$('nav button').forEach((b) => (b.onclick = () => {
   view = b.dataset.view;
   $$('nav button').forEach((x) => x.classList.toggle('on', x === b));
-  for (const v of ['pcs', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'backup', 'setup']) $('#v-' + v).hidden = v !== view;
+  for (const v of ['pcs', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'backup', 'debug', 'setup']) $('#v-' + v).hidden = v !== view;
   if (view === 'alerts') loadAlerts();
   if (view === 'bl') loadBl();
   if (view === 'setup') loadSetup();
@@ -727,6 +747,7 @@ $$('nav button').forEach((b) => (b.onclick = () => {
   if (view === 'auto') loadAuto();
   if (view === 'stats') loadStats();
   if (view === 'backup') loadBackup();
+  if (view === 'debug') loadDebug();
 }));
 
 // ---------- 電腦清單 ----------
@@ -1302,6 +1323,24 @@ function loadDeploy() {
   if (opts.some((o) => o.v === cur)) $('#depTarget').value = cur;
   loadPkgs();
 }
+// ---------- 除錯 ----------
+let DB = null, dbTimer = null;
+async function loadDebug() {
+  clearTimeout(dbTimer);
+  try { DB = await api('/api/debug'); } catch { return; }
+  const u = `${DB.base}/d/${DB.code}`;
+  // https 用的是自簽憑證，要先讓這次連線接受它
+  $('#dbCmd').textContent = (u.startsWith('https') ? "[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; " : '') + `irm ${u} | iex`;
+  $('#dbUrl').textContent = `${DB.base}/p/${DB.code}`; $('#dbUntil').textContent = new Date(DB.until).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+  const h = DB.items.map((x, i) => `<div class="dbg"><div class="clsrow"><b>${esc(x.name)}</b><span class="muted">${new Date(x.at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${x.kind === 'auto' ? '　自動檢查' : ''}</span><span style="flex:1"></span><button class="pri mini" data-dc="${x.did}">複製</button><button class="mini" data-dx="${x.did}">刪除</button></div><details ${i === 0 ? 'open' : ''}><summary class="muted">內容</summary><pre>${esc(x.text)}</pre></details></div>`).join('') || '<p class="muted" style="margin:0">還沒有結果</p>';
+  const L = $('#dbList'); if (L.dataset.k !== DB.items.map((x) => x.did).join()) { L.dataset.k = DB.items.map((x) => x.did).join(); L.innerHTML = h; }
+  if (view === 'debug') dbTimer = setTimeout(loadDebug, 4000);
+}
+$('#dbCopy').onclick = () => copyText($('#dbCmd').textContent);
+$('#dbCopy2').onclick = () => copyText($('#dbUrl').textContent);
+$('#dbNew').onclick = async () => { await api('/api/debug/new', {}).catch(() => {}); loadDebug(); toast('已換新，舊的不能用了'); };
+$('#dbAdd').onclick = async () => { try { await api('/api/debug/note', { name: $('#dbName').value, text: $('#dbText').value }); $('#dbText').value = ''; toast('已貼上'); loadDebug(); } catch (e) { toast('失敗：' + e.message); } };
+$('#dbList').onclick = async (e) => { const d = e.target.dataset, x = DB.items.find((y) => y.did === (d.dc || d.dx)); if (!x) return; if (d.dc) copyText(`【${x.name}】${new Date(x.at).toLocaleString('sv')}\n${x.text}`); if (d.dx) { await api('/api/debug/del', { did: x.did }).catch(() => {}); loadDebug(); } };
 // ---------- 備份 ----------
 let warnKey = '';
 function renderWarn(w) {
