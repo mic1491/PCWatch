@@ -72,7 +72,7 @@ try {
     $same = if ($g -and [string]$g.beat -eq $beat) { [int]$g.same + 1 } else { 0 }
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $rs = @(if ($g) { $g.restarts | Where-Object { $_ -and ($now - [int64]$_) -lt 21600 -and ($now - [int64]$_) -ge 0 } })
-    if ($same -ge $(if ($beat -like 'busy*') { 8 } else { 3 }) -and (Get-AgentProc).Count) {
+    if ($same -ge $(if ($beat -like 'busy*') { 8 } else { 3 }) -and @(Get-AgentProc).Count) {
         if ($rs.Count -lt 3) {
             Write-Log '程式很久沒有動靜，重新啟動'
             Restart-Agent; $rs += $now
