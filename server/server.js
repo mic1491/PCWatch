@@ -887,6 +887,13 @@ async function api(req, res, url) {
       'Content-Disposition': "attachment; filename=\"config.txt\"; filename*=UTF-8''" + encodeURIComponent('設定.txt') });
     return res.end(body);
   }
+  if (p === '/api/setup/updater') {   // 手動更新用的 .bat，下載到伺服器的任何位置都能執行
+    let body;
+    try { body = fs.readFileSync(path.join(__dirname, '更新.bat')); } catch { return send(res, 404, { error: '伺服器資料夾裡找不到 更新.bat' }); }
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store',
+      'Content-Disposition': 'attachment; filename="PCWatch-update.bat"' });
+    return res.end(body);
+  }
   if (p === '/api/setup/package') {
     const u = pickServerUrl(req, url.searchParams.get('server'));
     const dir = path.join(__dirname, 'agent-dist');
