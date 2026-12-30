@@ -51,9 +51,14 @@ try {
   await api('/api/class/send', { kind: 'files', ids: [id], files: [fid] });
   ok('教室傳檔案到公用桌面', await until(60, () => fs.existsSync('C:\\Users\\Public\\Desktop\\老師派送\\講義.txt')), JSON.stringify((await api('/api/class')).jobs[0]));
 
+  const ho = await api('/api/host'); ok('伺服器頁：讀得到 C 槽、記憶體、處理器', ho.disks.some((d) => d.name === 'C:' && d.home && d.free > 0) && ho.live.mem > 0 && ho.host.ips.length > 0 && ho.sizes.all > 0, JSON.stringify(ho).slice(0, 1500));
+  ok('伺服器頁：看得出自動重啟保護有在運作', ho.checks.find((c) => c.name === '自動重啟保護').st === 'ok', JSON.stringify(ho.checks));
+
   // ---------- 伺服器當掉 ----------
   ps("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -like '*pcwtest*server.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }");
   ok('伺服器被關掉', !(await ver())); ok('看守在 5 分鐘內重新啟動伺服器', await until(330, ver), tail(DATA + '\\watch.log') + '\n' + task('PCWatch Server Watch') + '\n' + task('PCWatch Server'));
+
+  ok('伺服器頁：有留下異常重啟紀錄', await until(30, async () => (await api('/api/host')).restarts.length === 1), JSON.stringify((await api('/api/host')).restarts));
 
   // ---------- 伺服器更新 ----------
   const zip = (n, v, fn) => { const d = `${W}\\z-${n}\\PCWatch-main`; copyServer(d + '\\server'); fs.writeFileSync(d + '\\server\\agent-dist\\version.txt', v + '\r\n2026-01-01\r\n'); if (fn) fn(d + '\\server'); ps(`Compress-Archive -Path '${d}' -DestinationPath '${W}\\${n}.zip' -Force`); };

@@ -567,6 +567,7 @@ async function agentSync(req, res) {
   if (b.plat === 'mac' || b.plat === 'linux') m.plat = b.plat; else delete m.plat;
   const gone = now - (m.lastSeen || 0) > 180000;
   m.lastSeen = now;
+  host.onSync();
   try { rollout.onSync(m, b, oldVer); } catch (e) { console.error('分批更新處理失敗', e.message); }
   const L = getLive(id);
   if (gone) L.bootSeq = (L.bootSeq || 0) + 1;
@@ -1016,6 +1017,7 @@ async function api(req, res, url) {
     return send(res, 200, { schedules: state.schedules });
   }
   if (p === '/api/topo' || p.startsWith('/api/topo/')) return topo.api(p, req, res);
+  if (p === '/api/host' && req.method === 'GET') return host.api(req, res, send);
   if (p === '/api/rollout' || p.startsWith('/api/rollout/')) return rollout.api(p, req, res);
   if (p === '/api/notify' || p.startsWith('/api/notify/')) return notify.api(p, req, res);
   if (p === '/api/unix' || p === '/api/unix/new') return unix.api(p, req, res);
@@ -1248,7 +1250,7 @@ const readData = (n) => { try { return JSON.parse(fs.readFileSync(path.join(DATA
 function srvWarn() {
   const w = [], x = readData('watch.json'), b = readData('update-bad.json'), ack = config.srvAck || 0, t = (at) => new Date(at).toLocaleString('sv').slice(5, 16);
   const l = x && Array.isArray(x.restarts) ? x.restarts[x.restarts.length - 1] : null;
-  if (l && l.at > ack) w.push({ text: `伺服器在 ${t(l.at)} 沒有回應，已自動重新啟動（${str(l.why, 200)}）` });
+  if (l && l.at > ack) w.push({ go: 'host', text: `伺服器在 ${t(l.at)} 沒有回應，已自動重新啟動（${str(l.why, 200)}）` });
   if (b && b.at > ack) w.push({ go: 'setup', text: `伺服器更新到 ${str(b.ver, 40)} 失敗，已自動還原（${str(b.why, 200)}）` });
   return w;
 }
@@ -1329,6 +1331,7 @@ function handleVnc(req, socket) {
     tcp = sock; try { tcp.setNoDelay(true); } catch {}
     if (m) { getLive(m.id).log.unshift({ cid: rand(4), type: 'vnc', name: '遠端控制', at: Date.now(), status: 'sent', msg: (how === 'reverse' ? '開始連線（電腦端中繼）' : '開始連線 ') + ip }); logEvent('remote', m.id, `開始遠端控制 ${m.label || m.name}` + (how === 'reverse' ? '（電腦端中繼）' : ''), { mname: m.label || m.name }); }
     tcp.on('data', (d) => { try { socket.write(wsFrame(d)); } catch { shut(); } });
+    relayN++; tcp.once('close', () => { relayN--; });
     tcp.on('close', shut); tcp.on('error', shut);
     for (const p of pend) { try { tcp.write(p); } catch {} } pend = [];
   };
@@ -1390,6 +1393,9 @@ if (process.argv.includes('--init')) {
 }
 if (!server) server = http.createServer(handler);
 global.__scheme = scheme;
+const host = require('./host.js')({ DATA, state, config, onlineMs: ONLINE_MS, readData, backupLast: () => backup.last(), version: () => versionMeta().version, port: () => PORT, https: scheme === 'https', relays: () => relayN });
+host.attach(server);
+let relayN = 0;   // 正在進行的遠端控制
 server.on('upgrade', (req, socket, head) => {
   socket.on('error', () => { try { socket.destroy(); } catch {} });
   const u = new URL(req.url, 'http://x');

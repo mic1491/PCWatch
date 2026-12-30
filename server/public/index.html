@@ -16,6 +16,18 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+.hlv{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.hlv b{font-size:17px}.hlv .tag{flex:none;white-space:nowrap}
+.hocharts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px 26px;margin-bottom:8px}
+.hoc{margin:0;position:relative}.hoc figcaption{display:flex;justify-content:space-between}.hoc svg{width:100%;display:block;touch-action:pan-y}
+.hot{font-size:11px;fill:#7a869d}
+.hotip{position:absolute;top:22px;transform:translateX(-50%);background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:var(--sh);padding:3px 9px;font-size:12.5px;pointer-events:none;white-space:nowrap}
+.ho2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:14px;margin-top:14px;align-items:start}
+.ho2 .panel{margin:0}
+.horow{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-top:1px solid var(--line);flex-wrap:wrap}.horow:first-child{border:0}.horow .tag{flex:none}
+.hobar{margin:10px 0}.hobar .bar{margin-top:5px}
+.hosz{width:100%;border-collapse:collapse}.hosz td{padding:4px 0}.hosz td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.hodl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0}.hodl dt{color:var(--sub);white-space:nowrap}.hodl dd{margin:0;overflow-wrap:anywhere}
 body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif;color:var(--ink);min-height:100vh;-webkit-font-smoothing:antialiased;background:var(--bg)}
 button,input,select{font:inherit}
 button{border:1px solid var(--line);background:#fff;border-radius:var(--r2);padding:7px 15px;cursor:pointer;color:var(--brand2);font-weight:600;transition:transform .08s,box-shadow .15s,background .15s,opacity .15s}
@@ -341,6 +353,7 @@ dl{grid-template-columns:92px 1fr}
     <button data-view="deploy"><span class="ni">📦</span>派送</button>
     <div class="grp">系統</div>
     <button data-view="stats"><span class="ni">📊</span>統計紀錄</button>
+    <button data-view="host"><span class="ni">🗄️</span>伺服器</button>
     <button data-view="backup"><span class="ni">💾</span>備份</button>
     <button data-view="debug"><span class="ni">🩹</span>除錯</button>
     <button data-view="setup"><span class="ni">⬇️</span>安裝說明</button>
@@ -572,6 +585,22 @@ dl{grid-template-columns:92px 1fr}
       <div style="margin-top:8px"><button class="pri" id="depRun">執行指令</button> <span class="muted" id="depRunMsg"></span></div>
     </div>
   </section>
+  <section id="v-host" hidden>
+    <div class="panel hlv" id="hoTop"></div>
+    <div class="kpis" id="hoKpi"></div>
+    <div class="panel">
+      <div class="toolbar" style="margin-bottom:6px"><h3 style="margin:0">變化</h3><span style="flex:1"></span>
+        <select id="hoSpan" aria-label="時間範圍"><option value="24">最近 24 小時</option><option value="168">最近 7 天</option></select></div>
+      <div class="hocharts" id="hoCharts"></div>
+      <details><summary>看數字</summary><div class="mtbl" id="hoTab"></div></details>
+    </div>
+    <div class="ho2">
+      <div><div class="panel"><h3>檢查項目</h3><div id="hoChk"></div></div>
+      <div class="panel" style="margin-top:14px"><h3>異常紀錄（30 天內）</h3><div id="hoBad"></div></div></div>
+      <div>      <div class="panel"><h3>硬碟</h3><div id="hoDisk"></div><h3 style="margin-top:18px">PCWatch 用了多少空間</h3><div id="hoSize"></div></div>
+      <div class="panel" style="margin-top:14px"><h3>這台主機</h3><dl class="hodl" id="hoInfo"></dl></div></div>
+    </div>
+  </section>
   <section id="v-stats" hidden>
     <div class="toolbar">
       <label>統計區間：<select id="stDays"><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select></label>
@@ -757,7 +786,7 @@ let view = 'pcs';
 $$('nav button').forEach((b) => (b.onclick = () => {
   view = b.dataset.view;
   $$('nav button').forEach((x) => x.classList.toggle('on', x === b));
-  for (const v of ['pcs', 'topo', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'backup', 'debug', 'setup']) $('#v-' + v).hidden = v !== view;
+  for (const v of ['pcs', 'topo', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'host', 'backup', 'debug', 'setup']) $('#v-' + v).hidden = v !== view;
   if (view === 'alerts') loadAlerts();
   if (view === 'bl') loadBl();
   if (view === 'setup') loadSetup();
@@ -767,6 +796,7 @@ $$('nav button').forEach((b) => (b.onclick = () => {
   if (view === 'maint') loadMaint();
   if (view === 'auto') loadAuto();
   if (view === 'stats') loadStats();
+  if (view === 'host') loadHost();
   if (view === 'backup') { loadBackup(); loadNotify(); }
   if (view === 'debug') loadDebug();
   if (view === 'topo') { tpFit = true; loadTopo(); }
@@ -1472,6 +1502,56 @@ async function loadNotify() {
 }
 $('#ntSave').onclick = async () => { try { await api('/api/notify', { on: $('#ntOn').checked, offDays: $('#ntDays').value }); toast('已儲存'); loadNotify(); } catch (e) { toast('失敗：' + e.message); } };
 $('#ntTest').onclick = async (e) => { e.target.disabled = true; $('#ntSt').textContent = '寄送中…'; try { await api('/api/notify/test', {}); toast('已寄出，請到信箱確認'); } catch (err) { toast('失敗：' + err.message); } await loadNotify(); };
+
+// ---------- 伺服器主機狀況 ----------
+let HO = null, hoTimer = null;
+const hoDur = (s) => { s = Math.floor(s / 60); return s < 60 ? `${s} 分鐘` : s < 2880 ? `${Math.floor(s / 60)} 小時` : `${Math.floor(s / 1440)} 天`; };
+const hoGB = (b) => (b >= 1073741824 ? (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0) + ' GB' : fmtSize(b));
+const hoTag = (st) => `<span class="tag ${st === 'ok' ? 'ok' : st === 'bad' ? 'fail' : 'warn'}">${st === 'ok' ? '✓ 正常' : st === 'bad' ? '✕ 要處理' : '! 要注意'}</span>`;
+async function loadHost() {
+  clearTimeout(hoTimer);
+  try { HO = await api('/api/host'); } catch { if (view === 'host') hoTimer = setTimeout(loadHost, 5000); return; }
+  const h = HO, bad = h.checks.filter((c) => c.st !== 'ok');
+  $('#hoTop').innerHTML = `${hoTag(h.level)}<div><b>${bad.length ? `有 ${bad.length} 件事要看一下` : '伺服器一切正常'}</b><div class="muted">${bad.length ? bad.map((c) => `${esc(c.name)}：${esc(c.text)}`).join('　') : `已經連續執行 ${hoDur(h.app.upS)}`}</div></div>`;
+  const k = (ic, n, sub, l) => `<div class="kpi"><div class="kpi-ic" style="background:#eef0ff">${ic}</div><div><div class="kpi-n">${n}<span class="kpi-sub">${sub}</span></div><div class="kpi-l">${l}</div></div></div>`, d = h.disks.find((x) => x.home);
+  $('#hoKpi').innerHTML = k('⚡', Math.round(h.live.cpu), '%', '處理器') + k('🧠', Math.round(h.live.mem), '%', `記憶體　${hoGB(h.live.memUsed)}／${hoGB(h.live.memTotal)}`) + (d ? k('💽', hoGB(d.free).split(' ')[0], ' ' + hoGB(d.free).split(' ')[1], `硬碟 ${esc(d.name)} 剩餘`) : '') + k('🖥️', h.live.online, ` / ${h.live.total}`, '連線中的電腦');
+  $('#hoChk').innerHTML = h.checks.map((c) => `<div class="horow">${hoTag(c.st)}<b>${esc(c.name)}</b><span class="muted">${esc(c.text)}</span></div>`).join('');
+  $('#hoDisk').innerHTML = h.disks.map((x) => { const u = Math.round((1 - x.free / x.size) * 100); return `<div class="hobar"><div><b>${esc(x.name)}</b>${x.home ? ' <span class="muted">PCWatch 在這裡</span>' : ''}<span class="muted" style="float:right">剩 ${hoGB(x.free)}／${hoGB(x.size)}</span></div><div class="bar" title="已用 ${u}%"><i><b class="${u >= 90 ? 'hi' : ''}" style="width:${u}%"></b></i></div></div>`; }).join('') || '<p class="muted">讀取中…</p>';
+  $('#hoSize').innerHTML = h.sizes ? `<table class="hosz">${h.sizes.parts.map((x) => `<tr><td>${esc(x.name)}</td><td>${hoGB(x.size)}</td></tr>`).join('')}<tr><td><b>合計</b></td><td><b>${hoGB(h.sizes.all)}</b></td></tr></table>` : '<p class="muted">計算中…</p>';
+  const I = [['名稱', h.host.name], ['系統', h.host.os], ['處理器', `${h.host.cpu}（${h.host.threads} 執行緒）`], ['IP', h.host.ips.join('、') || '—'], ['主機已開機', hoDur(h.host.upS)], ['PCWatch 版本', h.app.ver], ['PCWatch 已執行', hoDur(h.app.upS)], ['PCWatch 使用', `處理器 ${h.app.cpu.toFixed(1)}%、記憶體 ${hoGB(h.app.rss)}`], ['目前連線', `${h.app.conns} 條，每分鐘 ${Math.round(h.app.rate)} 次回報，${fmtB(h.live.bps)}`], ['遠端控制中', `${h.app.relays} 個`], ['自動更新', h.autoUpdate ? '開啟' : '關閉'], ['Node.js', `${h.app.node}，連接埠 ${h.app.port}`]];
+  $('#hoInfo').innerHTML = I.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
+  $('#hoBad').innerHTML = (h.restarts.map((x) => `<div class="horow"><b>${new Date(x.at).toLocaleString('zh-TW', { hour12: false })}</b><span>自動重新啟動：${esc(x.why || '')}</span></div>`).join('') + (h.crash ? `<div class="horow"><b>${new Date(h.crash.at).toLocaleString('zh-TW', { hour12: false })}</b><span>程式出錯：${esc(h.crash.msg)}</span></div>` : '')) || '<p class="muted">沒有異常重啟或程式出錯</p>';
+  hoDraw(); if (view === 'host') hoTimer = setTimeout(loadHost, 5000);
+}
+// 四張小圖各自一個單位，不把不同單位畫在同一張
+const HO_C = [[1, '處理器', (v) => v + '%', 100], [2, '記憶體', (v) => v + '%', 100], [4, '連線中的電腦', (v) => v + ' 台', 0], [3, 'PCWatch 傳輸量', fmtB, 0]];
+let hoHover = false;
+function hoDraw() {
+  if (hoHover || !HO) return;
+  const span = +$('#hoSpan').value * 3600000, t1 = HO.now, t0 = t1 - span, P = HO.hist.filter((x) => x[0] >= t0), W = Math.max(260, Math.min(700, ($('#hoCharts').clientWidth || 480) > 720 ? ($('#hoCharts').clientWidth - 26) / 2 : $('#hoCharts').clientWidth || 480)), H = 132, L = 6, R = 6, T = 14, B = 20;
+  const X = (t) => L + (t - t0) / span * (W - L - R), hm = (t) => new Date(t).toLocaleString('zh-TW', span > 86400000 ? { month: 'numeric', day: 'numeric' } : { hour: '2-digit', minute: '2-digit', hour12: false });
+  $('#hoCharts').innerHTML = HO_C.map(([i, n, f, top], ci) => {
+    const mx = top || Math.max(1, ...P.map((x) => x[i])) * 1.15, Y = (v) => T + (1 - v / mx) * (H - T - B), last = P[P.length - 1];
+    // 超過 15 分鐘沒有資料（主機關著）就斷開，不要連成一條線
+    let dp = ''; P.forEach((x, j) => { dp += `${j && x[0] - P[j - 1][0] < 900000 ? 'L' : 'M'}${X(x[0]).toFixed(1)} ${Y(x[i]).toFixed(1)}`; });
+    const tk = [0, 0.25, 0.5, 0.75, 1].map((q) => t0 + q * span);
+    return `<figure class="hoc" data-ci="${ci}"><figcaption><b>${n}</b><span class="muted">${P.length ? `最高 ${f(Math.max(...P.map((x) => x[i])))}` : ''}</span></figcaption>${P.length < 2 ? '<p class="muted" style="padding:34px 0;text-align:center;margin:0">資料累積中，每 5 分鐘一筆</p>' : `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${n}，目前 ${f(last[i])}">
+      ${[0, 0.5, 1].map((q) => `<line x1="${L}" x2="${W - R}" y1="${Y(q * mx)}" y2="${Y(q * mx)}" stroke="#e8ecf4"/>`).join('')}<text x="${L}" y="${Y(mx) - 4}" class="hot">${f(top ? 100 : Math.round(mx))}</text>
+      ${tk.map((t, j) => `<text x="${X(t)}" y="${H - 5}" class="hot" text-anchor="${j === 0 ? 'start' : j === 4 ? 'end' : 'middle'}">${hm(t)}</text>`).join('')}
+      <path d="${dp}" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      <g class="hoh" visibility="hidden"><line y1="${T}" y2="${H - B}" stroke="#94a3b8"/><circle r="4.5" fill="#4f46e5" stroke="#fff" stroke-width="2"/></g></svg><div class="hotip" hidden></div>`}</figure>`;
+  }).join('');
+  $('#hoCharts').querySelectorAll('.hoc').forEach((g) => {
+    const svg = g.querySelector('svg'); if (!svg) return; const [i, , f, top] = HO_C[+g.dataset.ci], mx = top || Math.max(1, ...P.map((x) => x[i])) * 1.15, hh = g.querySelector('.hoh'), tip = g.querySelector('.hotip');
+    svg.onpointermove = (e) => { const r = svg.getBoundingClientRect(), t = t0 + ((e.clientX - r.left) / r.width * W - L) / (W - L - R) * span; const p = P.reduce((a, x) => (Math.abs(x[0] - t) < Math.abs(a[0] - t) ? x : a)); hoHover = true;
+      hh.setAttribute('visibility', 'visible'); const x = X(p[0]), y = T + (1 - p[i] / mx) * (H - T - B); hh.firstChild.setAttribute('x1', x); hh.firstChild.setAttribute('x2', x); hh.lastChild.setAttribute('cx', x); hh.lastChild.setAttribute('cy', y);
+      tip.hidden = false; tip.innerHTML = `<b>${f(p[i])}</b> ${new Date(p[0]).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`; tip.style.left = Math.min(78, Math.max(22, x / W * 100)) + '%'; };
+    svg.onpointerleave = () => { hoHover = false; hh.setAttribute('visibility', 'hidden'); tip.hidden = true; };
+  });
+  const step = span > 86400000 ? 6 * 3600000 : 3600000, by = new Map(); for (const x of P) { const k = Math.floor((x[0] + 8 * 3600000) / step) * step - 8 * 3600000; (by.get(k) || by.set(k, []).get(k)).push(x); }
+  $('#hoTab').innerHTML = `<table><tr><th>時間</th>${HO_C.map((c) => `<th>${c[1]}</th>`).join('')}</tr>${[...by].reverse().map(([k, l]) => `<tr><td>${new Date(k).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}</td>${HO_C.map(([i, , f]) => `<td>${f(Math.round(l.reduce((a, x) => a + x[i], 0) / l.length))}</td>`).join('')}</tr>`).join('')}</table>`;
+}
+$('#hoSpan').onchange = () => { hoHover = false; hoDraw(); };
 
 // ---------- 學生端分批更新 ----------
 let RO = null, roTimer = null;
