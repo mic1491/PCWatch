@@ -1,6 +1,8 @@
 // 測試共用：把 server/ 複製到暫存資料夾啟動，不會碰到真正的 data
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http'; import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
+// 從 PowerShell 7 啟動時會把它的模組路徑傳下來，內建的 5.1 會載到不相容的模組
+if (process.platform === 'win32') delete process.env.PSModulePath;
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const sleep = (n) => new Promise((r) => setTimeout(r, n));
 export const tmp = (n) => fs.mkdtempSync(path.join(os.tmpdir(), 'pcw-' + n + '-'));

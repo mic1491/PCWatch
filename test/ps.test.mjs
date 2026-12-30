@@ -27,7 +27,7 @@ test('學生端：看守與更新', { skip, timeout: 400000 }, async () => {
   });
   const port = await freePort(); await new Promise((r) => px.listen(port, '127.0.0.1', r));
   const r = await ps(['-File', path.join(ROOT, 'test/guard.test.ps1'), '-Url', `http://127.0.0.1:${port}`, '-Key', S.key, '-Ver', VER]);
-  console.log(r.o.trim().split('\n').map((x) => '    ' + x).join('\n')); px.closeAllConnections(); px.close(); await S.stop(); assert.equal(r.code, 0);
+  console.log(r.o.trim().split('\n').map((x) => '    ' + x).join('\n')); px.closeAllConnections(); px.close(); await S.stop(); assert.equal(r.code, 0, r.o.split('\n').filter((x) => !/^ok/.test(x)).join('\n'));
 });
 
 // 真的跑 update-server.ps1：排程工作用假的，實際啟動 node
