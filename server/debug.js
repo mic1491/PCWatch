@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const LIFE = 2 * 3600000, MAX = 50;
 
 module.exports = function debug(ctx) {
-  const { state, config, send, readJson, str, logEvent, touch, clientIp, baseUrl } = ctx;
+  const { state, config, send, readJson, str, logEvent, touch, clientIp, baseUrl, readBuffer } = ctx;
   const S = state.debug = Object.assign({ items: [] }, state.debug);
   let code = '', until = 0, hits = 0;
   const newCode = () => { const cs = 'abcdefghjkmnpqrstuvwxyz23456789'; code = [...crypto.randomBytes(8)].map((b) => cs[b % cs.length]).join(''); until = Date.now() + LIFE; hits = 0; };
@@ -30,16 +30,28 @@ module.exports = function debug(ctx) {
 
   // 不用登入的部分：只認短網址裡的代碼，2 小時後失效
   async function pub(req, res, url) {
-    const m = /^\/(d|p)\/([a-z0-9]{8})$/.exec(url.pathname);
+    const m = /^\/(d|p|u)\/([a-z0-9]{8})$/.exec(url.pathname);
     if (!m) return false;
     if (!valid(m[2])) { send(res, 404, { error: '這個除錯網址已經失效，請到看板「除錯」重新複製' }); return true; }
     if (++hits > 300) { send(res, 429, { error: '太多次了，請到看板重新產生' }); return true; }
+    if (req.method === 'POST' && m[1] === 'u') {   // macOS、Linux 送純文字，不用在指令碼裡組 JSON
+      const text = hide((await readBuffer(req, 200000)).toString('utf8').replace(/\x00/g, '').slice(0, 60000)).trim(), ip = clientIp(req);
+      if (!text) { send(res, 400, { error: '沒有內容' }); return true; }
+      const name = str((/^電腦名稱：(.*)$/m.exec(text) || [])[1], 64).trim();
+      add({ kind: 'auto', name: name || ip, ip, text: `${text}\n--- 伺服器這邊 ---\n${serverSide(str(req.headers['x-id'], 40), name, ip)}` });
+      logEvent('system', '', `收到除錯結果：${name || ip}`);
+      send(res, 200, { ok: true }); return true;
+    }
     if (req.method === 'POST') {
       const b = await readJson(req, 300000), text = hide(str(b.text, 60000)).trim(), name = str(b.name, 64).trim(), id = str(b.id, 40), ip = clientIp(req);
       if (!text) { send(res, 400, { error: '沒有內容' }); return true; }
       add({ kind: m[1] === 'd' ? 'auto' : 'note', name: name || ip, ip, text: m[1] === 'd' ? `${text}\n--- 伺服器這邊 ---\n${serverSide(id, name, ip)}` : text });
       logEvent('system', '', `收到除錯結果：${name || ip}`);
       send(res, 200, { ok: true }); return true;
+    }
+    if (m[1] === 'u') {
+      const s = fs.readFileSync(path.join(__dirname, 'debug.sh'), 'utf8').replace(/\r/g, '').replace('__POST__', `${baseUrl(req).replace(/[^\w.:/[\]-]/g, '')}/u/${code}`);
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(s); return true;
     }
     if (m[1] === 'd') {
       const s = fs.readFileSync(path.join(__dirname, 'debug.ps1'), 'utf8').replace(/^\ufeff/, '').replace('__POST__', `${baseUrl(req).replace(/'/g, '')}/d/${code}`);

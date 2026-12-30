@@ -235,12 +235,20 @@ function enqueue(id, type, args, onCid) {
   const L = getLive(id);
   const cmd = { cid: rand(6), type, args: args || {}, at: Date.now() };
   if (onCid) onCid(cmd.cid, cmd);
+  const pm = state.machines[id];
+  if (pm && pm.plat && unix.NO.has(type)) {   // macOS、Linux 做不到的，直接回報，不送出去
+    L.log.unshift({ cid: cmd.cid, type, name: CMD_NAMES[type], args: {}, at: cmd.at, status: 'queued', msg: '' });
+    if (L.log.length > 40) L.log.length = 40;
+    setLog(L, cmd.cid, 'fail', platNo(pm));
+    return cmd.cid;
+  }
   L.queue.push(cmd);
   L.log.unshift({ cid: cmd.cid, type, name: CMD_NAMES[type], args: cmd.args, at: cmd.at, status: 'queued', msg: '等待電腦接收' });
   if (L.log.length > 40) L.log.length = 40;
   if (L.held) { const h = L.held; L.held = null; clearTimeout(h.timer); h.reply(); }
   return cmd.cid;
 }
+const platNo = (m) => `只支援 Windows，這台是 ${m.plat === 'mac' ? 'macOS' : 'Linux'}`;
 function setLog(L, cid, status, msg) {
   const e = L.log.find((x) => x.cid === cid);
   if (e) { e.status = status; e.msg = msg; e.doneAt = Date.now(); }
@@ -291,7 +299,8 @@ function classSendTo(job, ids) {
     const old = job.targets[id];
     if (old && old.cid) classCids.delete(old.cid);
     const act = (live.get(id) || {}).act;
-    if (now - (m.lastSeen || 0) >= ONLINE_MS) job.targets[id] = { st: 'offline', msg: '沒開機或離線', at: now };
+    if (m.plat && job.page === 'maint') job.targets[id] = { st: 'fail', msg: platNo(m), at: now };
+    else if (now - (m.lastSeen || 0) >= ONLINE_MS) job.targets[id] = { st: 'offline', msg: '沒開機或離線', at: now };
     else if (job.idleMin && act && now - act.at < 60000 && act.idle < job.idleMin * 60) job.targets[id] = { st: 'offline', msg: '有人正在用，先跳過', at: now };
     else job.targets[id] = { st: 'wait', msg: '排隊中', at: now };
   }
@@ -508,7 +517,7 @@ function runSchedules() {
     const args = {};
     if (s.action === 'message') args.text = s.args && s.args.text || '';
     if (s.action === 'shutdown' || s.action === 'restart') { args.delay = (s.args && s.args.delay) || 60; args.text = (s.args && s.args.text) || ''; }
-    if (s.action === 'clean' || s.action === 'scan') { try { maint.scheduled(s.action, ids, s.name); } catch (e) { console.error('排程維護失敗', e.message); } }
+    if (s.action === 'clean' || s.action === 'scan') { try { maint.scheduled(s.action, ids.filter((x) => state.machines[x] && !state.machines[x].plat), s.name); } catch (e) { console.error('排程維護失敗', e.message); } }
     else for (const id of ids) enqueue(id, s.action, args);
     s.lastRun = d.toLocaleString('sv').slice(0, 16);
     dirty = true;
@@ -540,6 +549,7 @@ async function agentSync(req, res) {
   }
   m.name = nm || m.name;
   if (b.av) m.agentVer = str(b.av, 20);
+  if (b.plat === 'mac' || b.plat === 'linux') m.plat = b.plat; else delete m.plat;
   const gone = now - (m.lastSeen || 0) > 180000;
   m.lastSeen = now;
   const L = getLive(id);
@@ -610,7 +620,7 @@ async function agentSync(req, res) {
     }
     const out = { cmds, needInv: !m.inv || !!m.invStale, procs: t < L.wantProcsUntil, usb: maint.usbOn() };
     if (b.blv !== state.blacklist.version) out.bl = state.blacklist;
-    const av = agentVer();
+    const av = m.plat ? unix.ver() : agentVer();
     if (av && b.av && b.av !== av) out.av = av;
     if (!res.writableEnded) send(res, 200, out);
   };
@@ -673,7 +683,7 @@ function summary(m, now) {
   const cSize = Number(dk.size) || 0, cFree = Math.min(Math.max(Number(dk.free) || 0, 0), cSize);
   const own = [str(s.lan, 40), ...nics.filter((n) => !n.status || /^up$/i.test(n.status)).flatMap((n) => String(n.ip || '').split(/[\s,;]+/))].filter(Boolean);
   return {
-    id: m.id, name: m.name, label: m.label || '', group: m.group || '',
+    id: m.id, plat: m.plat || '', name: m.name, label: m.label || '', group: m.group || '',
     ips: ipList(seen, own),
     c: cSize > 0 ? { size: Math.round(cSize), free: Math.round(cFree * 10) / 10, used: Math.round((1 - cFree / cSize) * 100) } : null,
     online: now - (m.lastSeen || 0) < ONLINE_MS, lastSeen: m.lastSeen || 0,
@@ -802,7 +812,8 @@ async function api(req, res, url) {
   }
   if (p === '/api/agent/seen') {   // 安裝程式用來確認這台有沒有真的連上來
     if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
-    const n = str(url.searchParams.get('name'), 64).toLowerCase(), t = Date.now();
+    const n = str(url.searchParams.get('name'), 64).toLowerCase(), t = Date.now(), sid = str(url.searchParams.get('id'), 64);
+    if (sid) return send(res, 200, { seen: !!state.machines[sid] && t - (state.machines[sid].lastSeen || 0) < 30000 });
     for (const m of Object.values(state.machines)) {
       const d = (live.get(m.id) || {}).dup, dup = d && t - d.at < 300000 && d.names.find((x) => x.toLowerCase() !== n);
       if (t - (m.lastSeen || 0) < 30000 && (String(m.name).toLowerCase() === n || (dup && d.names.some((x) => x.toLowerCase() === n)))) return send(res, 200, { seen: true, group: m.group || '', dup: dup ? `這台和「${dup}」的識別碼相同，看板上會互相蓋掉` : '' });
@@ -828,6 +839,7 @@ async function api(req, res, url) {
     res.on('close', () => rs.destroy());
     return rs.pipe(res);
   }
+  if (p === '/api/agent/unix') return unix.agentFile(req, res, url);
   if (p === '/api/agent/file') {
     if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
     const name = str(url.searchParams.get('name'), 40);
@@ -865,7 +877,7 @@ async function api(req, res, url) {
     const machines = Object.values(state.machines).map((m) => summary(m, now));
     const meta = versionMeta();
     const av = meta.version;
-    const agentOld = machines.filter((m) => m.online && m.agentVer && av && m.agentVer !== av).length;
+    const uv = unix.ver(), agentOld = Object.values(state.machines).filter((m) => { const v = m.plat ? uv : av; return now - (m.lastSeen || 0) < ONLINE_MS && m.agentVer && v && m.agentVer !== v; }).length;
     return send(res, 200, { now, machines, unacked: state.alerts.filter((a) => !a.acked).length, warn: backup.warn(), blv: state.blacklist.version,
       ver: meta.version, date: meta.date, author: AUTHOR, agentVer: av, agentOld });
   }
@@ -978,6 +990,7 @@ async function api(req, res, url) {
     return send(res, 200, { schedules: state.schedules });
   }
   if (p === '/api/topo' || p.startsWith('/api/topo/')) return topo.api(p, req, res);
+  if (p === '/api/unix' || p === '/api/unix/new') return unix.api(p, req, res);
   if (p === '/api/debug' || p.startsWith('/api/debug/')) return debug.api(p, req, res);
   if (p === '/api/backup' || p.startsWith('/api/backup/')) return backup.api(p, req, res, url);
   if (p === '/api/maint' || p.startsWith('/api/maint/')) return maint.api(p, req, res, url);
@@ -1197,12 +1210,14 @@ const STATIC = {
   '/remote.html': ['remote.html', 'text/html; charset=utf-8'],
   '/novnc.js': ['novnc.js', 'text/javascript; charset=utf-8'],
 };
-const debug = require('./debug.js')({ state, config, send, readJson, str, logEvent, clientIp, touch: () => { dirty = true; }, version: () => versionMeta().version, baseUrl: (req) => pickServerUrl(req) });
+const debug = require('./debug.js')({ state, config, send, readJson, str, logEvent, clientIp, readBuffer, touch: () => { dirty = true; }, version: () => versionMeta().version, baseUrl: (req) => pickServerUrl(req) });
+const unix = require('./unix.js')({ config, send, safeEq, str, baseUrl: (req) => pickServerUrl(req) });
 const handler = async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     if (await debug.pub(req, res, url)) return;
+    if (unix.pub(req, res, url)) return;
     const st = STATIC[url.pathname];
     if (st) {
       const hdr = { 'Content-Type': st[1], 'Cache-Control': 'no-store' };
@@ -1263,6 +1278,7 @@ function handleVnc(req, socket) {
   let tcp = null, buf = Buffer.alloc(0), closed = false, pend = [], waiter = null;
   const removeWaiter = () => { if (waiter) { clearTimeout(waiter.timer); relayWaiters.delete(waiter.token); waiter = null; } };
   const shut = () => { if (closed) return; closed = true; removeWaiter(); try { if (tcp) tcp.destroy(); } catch {} try { socket.destroy(); } catch {} };
+  if (m.plat) { vncFail(m.id, platNo(m)); return shut(); }
   const attach = (sock, how) => {
     if (closed) { try { sock.destroy(); } catch {} return; }
     tcp = sock; try { tcp.setNoDelay(true); } catch {}

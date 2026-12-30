@@ -71,6 +71,15 @@ pcwatch/
 - 大量安裝：有網域（AD）的話，可以用群組原則的「電腦啟動指令碼」執行
   `powershell -ExecutionPolicy Bypass -File \\伺服器\共用\agent\install.ps1 -Server 網址 -Key 金鑰`
 
+### macOS、Linux 電腦
+看板「安裝說明」有一行指令，在那台電腦的「終端機」貼上、輸入登入密碼就裝好，指令兩小時內有效。需要 macOS 12 以上，或有 systemd 的 Linux（Ubuntu、Debian 等）。
+
+- 可以用：在線狀態、軟體清單、流量、拓樸、傳檔案、開關軟體、傳訊息、鎖定、關機、黑名單、自動更新。
+- 還不能用：遠端控制、看畫面、派送安裝檔、「維護」和「帳號」。
+- 傳的檔案：Linux 在桌面的「老師派送」；macOS 在「使用者 › 共享 › 老師派送」。
+- 移除：`sudo /opt/pcwatch/pcwatch-agent uninstall`
+- **macOS 版還沒在真的 Mac 上試過**，請先裝一台確認。
+
 ## 右下角托盤圖示
 
 **伺服器（你的電腦）**：執行 setup-server.ps1 之後，你每次登入，右下角都會出現藍色的 PCWatch 圖示。

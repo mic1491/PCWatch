@@ -122,6 +122,7 @@ module.exports = function maint(ctx) {
     const add = (key, sev, title, why, fix, id, go) => { if (!f.has(key)) f.set(key, { sev, title, why, fix, go: go || null, pcs: [] }); const x = f.get(key); if (!x.pcs.includes(id)) x.pcs.push(id); return x; };
     for (const m of Object.values(state.machines)) {
       const x = S.pcs[m.id] || {}, inv = m.inv || {}, sec = inv.sec || {}, st = (live.get(m.id) || {}).stat || {};
+      if (m.plat) continue;   // 比對的是 Windows 的更新和軟體
       if (!x.swAt) noSw.push(m.id); if (!x.wuAt) noWu.push(m.id);
       for (const u of x.wu || []) {
         const k = isKev(u), c = u.sev === 'Critical';
@@ -293,7 +294,7 @@ module.exports = function maint(ctx) {
     if (op === 'profile-check' || op === 'profile-apply') {
       const p = profile(b.pid); if (!p) throw bad('請先選一份標準設定');
       c.pid = p.id; c.set = p.set; job.title = p.name;
-      if (op === 'profile-apply') for (const id of ids) state.machines[id].profile = p.id;
+      if (op === 'profile-apply') for (const id of ids) if (!state.machines[id].plat) state.machines[id].profile = p.id;
     } else if (op === 'profile-undo') {
       for (const id of ids) delete state.machines[id].profile;
     } else if (op === 'desk-tidy') {

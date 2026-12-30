@@ -549,12 +549,9 @@ dl{grid-template-columns:92px 1fr}
     <div class="panel" style="border-color:#f0c4c4;background:#fdf7f7">
       <h3 style="margin-top:0">派送軟體或指令</h3>
       <p class="muted" style="margin:0">把安裝檔或指令送到選定的電腦，以系統管理員（SYSTEM）身分安靜執行。這個功能權限很大，請確認來源安全。每次派送都要再確認一次，結果會記在各電腦的「紀錄」分頁。</p>
+      <p class="muted" style="margin:6px 0 0">只是要把檔案放到某個資料夾，不用安裝的，請到「教室」的傳檔案。</p>
     </div>
-    <div class="panel">
-      <h3>派送對象</h3>
-      <label>送到：<select id="depTarget"></select></label>
-      <span class="muted" id="depTargetN"></span>
-    </div>
+    <div id="depPick"></div>
     <div class="panel">
       <h3>安裝檔</h3>
       <p class="muted" style="margin-top:0">接受 .msi / .exe / .ps1 / .bat，上限 300MB。安裝參數可留空（MSI 預設用 <code>/qn /norestart</code> 安靜安裝）。</p>
@@ -636,8 +633,10 @@ dl{grid-template-columns:92px 1fr}
   <section id="v-debug" hidden>
     <div class="panel">
       <h3>檢查有問題的電腦</h3>
-      <p>在那台電腦對「開始」按右鍵 →「終端機（系統管理員）」，貼上這行，按 Enter。約 1 分鐘內結果會出現在下面。</p>
+      <p><b>Windows</b>：對「開始」按右鍵 →「終端機（系統管理員）」，貼上這行，按 Enter。約 1 分鐘內結果會出現在下面。</p>
       <div class="dbgcmd"><code id="dbCmd"></code><button class="pri" id="dbCopy">複製</button></div>
+      <p><b>macOS、Linux</b>：打開「終端機」，貼上這行，按 Enter，輸入那台電腦的登入密碼。</p>
+      <div class="dbgcmd"><code id="dbCmdU"></code><button class="pri" id="dbCopyU">複製</button></div>
       <p class="muted">不更改設定，也不會傳出金鑰；主程式沒在跑時會試著把它啟動。這行指令 <span id="dbUntil"></span> 前有效。<button class="mini" id="dbNew">換一組新的</button></p>
       <details><summary class="muted">指令不能執行，想手動貼錯誤訊息</summary><p>在那台電腦的瀏覽器打開這個網址，不用登入，貼上就會傳到這裡：</p><div class="dbgcmd"><code id="dbUrl"></code><button id="dbCopy2">複製</button></div></details>
     </div>
@@ -710,7 +709,7 @@ dl{grid-template-columns:92px 1fr}
       <div id="t-net" hidden>
         <div class="legend"><span style="--c:#4f46e5">下載 <b id="nRx"></b></span><span style="--c:#e07b28">上傳 <b id="nTx"></b></span><span class="muted">最近 30 分鐘，每 5 秒一點</span></div>
         <canvas id="chart" width="1400" height="440"></canvas>
-        <p class="muted">這是整台電腦所有網卡的總流量。Windows 沒有簡單的方法分出每個程式用了多少流量，所以這裡不分程式。</p>
+        <p class="muted">這是整台電腦所有網卡的總流量。系統沒有簡單的方法分出每個程式用了多少流量，所以這裡不分程式。</p>
       </div>
       <div id="t-log" hidden></div>
     </div>
@@ -780,7 +779,7 @@ async function refresh() {
     renderGrid();
     if (view === 'alerts') loadAlerts();
     if (view === 'wall') renderWall();
-    if (view === 'class' || view === 'maint') renderClsPcs();
+    if (view === 'class' || view === 'maint' || view === 'deploy') renderClsPcs();
   } catch (e) {}
 }
 function renderGroups() {
@@ -800,10 +799,10 @@ const ipTags = (m) => m.ips.map((x) => `<span class="ipl"><i>${esc(x.t)}</i>${es
 const ipPlain = (m) => (multiIp(m) ? m.ips.map((x) => `${x.t} ${x.ip}`).join(' · ') : m.ip);
 // C 槽：剩不到 10% 或 10 GB 標紅
 const cLow = (c) => c.free < 10 || c.used > 90;
-const cBar = (c) => `<div class="bar cbar" title="C 槽已用 ${c.used}%"><span>C 槽</span><i><b class="${cLow(c) ? 'hi' : ''}" style="width:${c.used}%"></b></i><span class="${cLow(c) ? 'low' : ''}">剩 ${gb(c.free)} / ${c.size} GB</span></div>`;
+const cBar = (c, u) => `<div class="bar cbar" title="${u ? '硬碟' : 'C 槽'}已用 ${c.used}%"><span>${u ? '硬碟' : 'C 槽'}</span><i><b class="${cLow(c) ? 'hi' : ''}" style="width:${c.used}%"></b></i><span class="${cLow(c) ? 'low' : ''}">剩 ${gb(c.free)} / ${c.size} GB</span></div>`;
 const gb = (v) => (v >= 10 ? Math.round(v) : v);
 // 系統版本小標籤，例：Win 11 26H2；滑鼠移上去看完整名稱
-const osShort = (m) => { const x = /Windows\s+(Server\s+\d+|\d+(?:\.\d+)?)/i.exec(m.os || ''); if (!x) return ''; const v = /\b(\d\dH\d|\d{4})$/.exec(m.os); return /^Server/i.test(x[1]) ? x[1] : 'Win ' + x[1] + (v ? ' ' + v[1] : ''); };
+const osShort = (m) => { if (m.plat) { const y = /^(\S+).*?(?:\s(\d+)(?:\.(\d+))?[\d.]*)?$/.exec((m.os || '').replace(/^(Red Hat|Linux) /, '')); return !y ? '' : m.plat === 'mac' ? `macOS ${y[2] || ''}`.trim() : [y[1], y[2] ? y[2] + (y[3] ? '.' + y[3] : '') : ''].join(' ').trim(); } const x = /Windows\s+(Server\s+\d+|\d+(?:\.\d+)?)/i.exec(m.os || ''); if (!x) return ''; const v = /\b(\d\dH\d|\d{4})$/.exec(m.os); return /^Server/i.test(x[1]) ? x[1] : 'Win ' + x[1] + (v ? ' ' + v[1] : ''); };
 const osTag = (m) => { const t = osShort(m); return t ? `<span class="osv" title="${esc(m.os)}${m.osb ? `（組建 ${esc(m.osb)}）` : ''}">${esc(t)}</span>` : ''; };
 function card(m) {
   const cpu = m.cpu ?? 0, mem = m.mem ?? 0;
@@ -812,8 +811,8 @@ function card(m) {
     ${multiIp(m) ? `${m.label ? `<div class="meta">${esc(m.name)}</div>` : ''}<div class="meta ips">${ipTags(m)}</div>` : `<div class="meta">${esc(m.ip)}${m.label ? ' · ' + esc(m.name) : ''}</div>`}
     ${m.online ? `<div class="fg" title="${esc(m.fg)}"><i class="win"></i>${m.fg ? esc(m.fg) : '<span class="muted">—</span>'}${m.idle != null && m.idle >= 300 ? ` <span class="idle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</div>
     <div class="bars"><div class="bar">CPU ${cpu}%<i><b class="${cpu > 85 ? 'hi' : ''}" style="width:${cpu}%"></b></i></div><div class="bar">記憶體 ${mem}%<i><b class="${mem > 90 ? 'hi' : ''}" style="width:${mem}%"></b></i></div></div>
-    ${m.c ? cBar(m.c) : ''}
-    <div class="net">↓ ${fmtB(m.rx)}　↑ ${fmtB(m.tx)}</div>` : m.c ? cBar(m.c) : ''}
+    ${m.c ? cBar(m.c, m.plat) : ''}
+    <div class="net">↓ ${fmtB(m.rx)}　↑ ${fmtB(m.tx)}</div>` : m.c ? cBar(m.c, m.plat) : ''}
   </div>`;
 }
 // 條列式：一台一行，台數多時用。沒手動選過的話，超過 24 台自動用條列
@@ -830,7 +829,7 @@ function row(m) {
     <td>${pct(cpu, 85)}</td><td class="h2">${pct(mem, 90)}</td><td class="h2">${m.c ? `<span class="${cLow(m.c) ? 'low' : ''}" title="共 ${m.c.size} GB，已用 ${m.c.used}%">剩 ${gb(m.c.free)} GB</span>` : ''}</td>
     <td class="num h0">${m.online ? `↓ ${fmtB(m.rx)}  ↑ ${fmtB(m.tx)}` : ''}</td></tr>`;
 }
-const LIST_HEAD = '<table class="plist"><colgroup><col style="width:42px"><col style="width:16%"><col style="width:12%"><col class="h1" style="width:156px"><col class="h1"><col style="width:100px"><col class="h2" style="width:100px"><col class="h2" style="width:90px"><col class="h0" style="width:186px"></colgroup><thead><tr><th></th><th>電腦</th><th>使用者</th><th class="h1">IP</th><th class="h1">目前視窗</th><th>CPU</th><th class="h2">記憶體</th><th class="h2">C 槽</th><th class="num h0">流量</th></tr></thead><tbody>';
+const LIST_HEAD = '<table class="plist"><colgroup><col style="width:42px"><col style="width:16%"><col style="width:12%"><col class="h1" style="width:156px"><col class="h1"><col style="width:100px"><col class="h2" style="width:100px"><col class="h2" style="width:90px"><col class="h0" style="width:186px"></colgroup><thead><tr><th></th><th>電腦</th><th>使用者</th><th class="h1">IP</th><th class="h1">目前視窗</th><th>CPU</th><th class="h2">記憶體</th><th class="h2">硬碟</th><th class="num h0">流量</th></tr></thead><tbody>';
 function groupHead(g) {
   const ms = visible().filter((m) => m.group === g);
   return `<div class="group-h">${esc(g || '未分組')}<span class="gcount">在線 ${ms.filter((m) => m.online).length}／${ms.length}</span><button class="mini" data-gsel="${esc(g)}">${ms.every((m) => selected.has(m.id)) ? '取消選取' : '選取整組'}</button></div>`;
@@ -967,6 +966,8 @@ async function loadDrawer() {
 function renderDrawer() {
   const d = curData, s = d.summary, m = d.machine, inv = m.inv || {}, st = d.live.stat || {};
   $('#dName').textContent = s.label || s.name;
+  // macOS、Linux 還做不到的先藏起來
+  $('#dRemote').hidden = $('.tabs [data-t=screen]').hidden = !!s.plat; if (s.plat && tab === 'screen') return setTab('info');
   $('#dDot').className = 'dot ' + (s.online ? 'on' : '');
   $('#dSub').textContent = `${s.online ? '在線' : '離線（最後回報 ' + ago(s.lastSeen) + '）'} · ${ipPlain(s)} · ${s.user || '沒有人登入'}`;
   if (tab === 'info') renderInfo(d, s, m, inv, st);
@@ -1032,7 +1033,7 @@ function renderInfo(d, s, m, inv, st) {
   const monitors = (inv.monitors || []).map((x) => `${esc(x.maker)} ${esc(x.model || '螢幕')}${x.res ? ' · ' + esc(x.res) : ''}${x.serial ? ' <span class="muted">序號 ' + esc(x.serial) + '</span>' : ''}`).join('<br>');
   const printers = (inv.printers || []).map((x) => `${esc(x.name)}${x.default ? ' <span class="tag ok">預設</span>' : ''}${x.network ? ' <span class="muted">網路</span>' : ''}`).join('<br>');
   const av = (inv.av || []).map((x) => `${esc(x.name)} <span class="tag ${x.enabled ? 'ok' : 'fail'}">${x.enabled ? '啟用中' : '未啟用'}</span>${x.enabled && !x.updated ? ' <span class="tag warn">病毒碼過舊</span>' : ''}`).join('<br>');
-  const sec = inv.sec || {};
+  const sec = inv.sec || {}, U = s.plat;
   const sw = inv.software || [];
   const wg = inv.winget || {};
   const fmtIdle = (n) => n == null ? '—' : n < 60 ? n + ' 秒' : Math.round(n / 60) + ' 分鐘';
@@ -1051,14 +1052,14 @@ function renderInfo(d, s, m, inv, st) {
   </dl></div>
   ${s.online ? `<div class="panel"><h3>目前活動</h3><dl>
     <dt>最前景視窗</dt><dd>${act && act.fg ? esc(act.fg) : '<span class="muted">—</span>'}</dd>
-    <dt>閒置時間</dt><dd>${act ? fmtIdle(act.idle) : '<span class="muted">需要托盤執行中</span>'}</dd>
+    <dt>閒置時間</dt><dd>${act ? fmtIdle(act.idle) : `<span class="muted">${U ? '—' : '需要托盤執行中'}</span>`}</dd>
     <dt>開啟的視窗</dt><dd>${act && act.wins && act.wins.length ? `<details><summary>${act.wins.length} 個</summary>${act.wins.map(esc).join('<br>')}</details>` : '<span class="muted">—</span>'}</dd>
   </dl></div>` : ''}
   <div class="panel"><h3>系統</h3><dl>
     <dt>電腦名稱</dt><dd>${esc(inv.name || m.name)}${inv.domain ? ' <span class="muted">（' + esc(inv.domain) + '）</span>' : ''}</dd>
-    <dt>Windows</dt><dd>${esc(inv.os)} ${esc(inv.ver)} <span class="muted">組建 ${esc(inv.build)} · ${esc(inv.arch)}</span></dd>
-    <dt>安裝日期</dt><dd>${esc(inv.installed)}</dd>
-    <dt>開機時間</dt><dd>${esc(inv.boot)}${st.uptimeH != null ? ` <span class="muted">（已開 ${st.uptimeH} 小時）</span>` : ''}</dd>
+    <dt>${U ? '系統' : 'Windows'}</dt><dd>${esc(inv.os)} ${esc(inv.ver)} <span class="muted">組建 ${esc(inv.build)} · ${esc(inv.arch)}</span></dd>
+    ${U ? `<dt>已開機</dt><dd>${st.uptimeH != null ? st.uptimeH + ' 小時' : '—'}</dd>` : `<dt>安裝日期</dt><dd>${esc(inv.installed)}</dd>
+    <dt>開機時間</dt><dd>${esc(inv.boot)}${st.uptimeH != null ? ` <span class="muted">（已開 ${st.uptimeH} 小時）</span>` : ''}</dd>`}
     <dt>登入者</dt><dd>${esc(st.user || '沒有人登入')}</dd>
   </dl></div>
   <div class="panel"><h3>硬體</h3><dl>
@@ -1066,24 +1067,24 @@ function renderInfo(d, s, m, inv, st) {
     <dt>序號</dt><dd>${esc(inv.serial)}</dd>
     <dt>CPU</dt><dd>${esc(inv.cpu)} <span class="muted">${inv.cores || ''} 核 ${inv.threads || ''} 緒</span>　目前 ${st.cpu ?? '—'}%</dd>
     <dt>記憶體</dt><dd>${inv.ramGB || '—'} GB　目前用了 ${st.memUsed ? (st.memUsed / 1024).toFixed(1) + ' GB' : '—'}</dd>
-    <dt>顯示卡</dt><dd>${(inv.gpu || []).map(esc).join('<br>')}</dd>
+    ${U ? '' : `<dt>顯示卡</dt><dd>${(inv.gpu || []).map(esc).join('<br>')}</dd>`}
     <dt>硬碟</dt><dd>${disks || '—'}</dd>
-    <dt>硬碟健康</dt><dd>${health || '—'}</dd>
+    ${U ? '' : `<dt>硬碟健康</dt><dd>${health || '—'}</dd>
     <dt>螢幕</dt><dd>${monitors || '—'}</dd>
-    <dt>印表機</dt><dd>${printers || '—'}</dd>
+    <dt>印表機</dt><dd>${printers || '—'}</dd>`}
     <dt>網卡</dt><dd>${nics || '—'}</dd>
   </dl></div>
   <div class="panel"><h3>安全狀態</h3><dl>
-    <dt>防毒</dt><dd>${av || '<span class="muted">—</span>'}</dd>
+    ${U ? (sec.lastUpdate ? `<dt>上次安裝套件</dt><dd>${esc(sec.lastUpdate)}</dd>` : '') : `<dt>防毒</dt><dd>${av || '<span class="muted">—</span>'}</dd>
     <dt>防火牆</dt><dd>${sec.firewall == null ? '—' : (sec.firewall.length ? '<span class="tag ok">開啟（' + sec.firewall.map(esc).join('、') + '）</span>' : '<span class="tag fail">全部關閉</span>')}</dd>
     <dt>BitLocker</dt><dd>${sec.bitlocker ? (sec.bitlocker === 'On' ? '<span class="tag ok">已加密</span>' : '<span class="muted">' + esc(sec.bitlocker) + '</span>') : '—'}</dd>
     <dt>Windows 啟用</dt><dd>${sec.activated == null ? '—' : (sec.activated ? '<span class="tag ok">已啟用</span>' : '<span class="tag warn">未啟用</span>')}</dd>
     <dt>Windows 更新</dt><dd>${wuHtml}</dd>
-    <dt>可更新軟體</dt><dd>${wgHtml}</dd>
+    <dt>可更新軟體</dt><dd>${wgHtml}</dd>`}
     <dt>管理員帳號</dt><dd>${(sec.admins && sec.admins.length) ? sec.admins.map((a) => esc(a.replace(/^.*\\/, ''))).join('、') : '—'}</dd>
   </dl></div>
   <div class="panel"><h3>已安裝軟體 <span class="muted">(${sw.length})</span></h3>
-    ${sw.length ? `<details id="swDet" ${swOpen ? 'open' : ''}><summary>展開清單</summary><input type="search" id="swQ" placeholder="搜尋軟體" value="${esc(swFind)}" style="width:100%;margin:10px 0"><table id="swTbl"><tr><th>名稱</th><th>版本</th><th>發行者</th><th></th></tr>${sw.map((x) => `<tr data-sn="${esc(x.n)}"><td>${esc(x.n)}</td><td>${esc(x.v)}</td><td class="muted">${esc(x.pub)}</td><td>${swBtn(m.id, x.n)}</td></tr>`).join('')}</table></details>` : '<p class="muted">尚未盤點</p>'}
+    ${sw.length ? `<details id="swDet" ${swOpen ? 'open' : ''}><summary>展開清單</summary><input type="search" id="swQ" placeholder="搜尋軟體" value="${esc(swFind)}" style="width:100%;margin:10px 0"><table id="swTbl"><tr><th>名稱</th><th>版本</th><th>發行者</th><th></th></tr>${sw.map((x) => `<tr data-sn="${esc(x.n)}"><td>${esc(x.n)}</td><td>${esc(x.v)}</td><td class="muted">${esc(x.pub)}</td><td>${U ? '' : swBtn(m.id, x.n)}</td></tr>`).join('')}</table></details>` : '<p class="muted">尚未盤點</p>'}
   </div>
   <div class="panel"><dl>
     <dt>首次加入</dt><dd>${fmtT(m.firstSeen)}</dd>
@@ -1179,8 +1180,8 @@ function renderLog() {
 // ---------- 畫面牆 ----------
 function renderWall() {
   const grid = $('#wallGrid');
-  const list = machines.filter((m) => m.online).sort((a, b) => (a.label || a.name).localeCompare(b.label || b.name, 'zh-Hant', { numeric: true }));
-  if (!list.length) { grid.innerHTML = '<div class="empty">目前沒有在線的電腦</div>'; return; }
+  const list = machines.filter((m) => m.online && !m.plat).sort((a, b) => (a.label || a.name).localeCompare(b.label || b.name, 'zh-Hant', { numeric: true }));
+  if (!list.length) { grid.innerHTML = '<div class="empty">目前沒有在線的 Windows 電腦</div>'; return; }
   const ids = list.map((m) => m.id).join(',');
   if (grid.dataset.ids !== ids) {
     grid.dataset.ids = ids;
@@ -1209,7 +1210,7 @@ $('#wallGrid').onclick = (e) => {
   else openDrawer(m.id);
 };
 $('#wallShot').onclick = async () => {
-  const ids = machines.filter((m) => m.online).map((m) => m.id);
+  const ids = machines.filter((m) => m.online && !m.plat).map((m) => m.id);
   if (!ids.length) { $('#wallMsg').textContent = '沒有在線的電腦'; return; }
   $('#wallMsg').textContent = `已要求 ${ids.length} 台截圖，陸續更新中…`;
   await shoot(ids);
@@ -1259,6 +1260,7 @@ function targetOptionsHtml(sel) {
   const groups = [...new Set(machines.map((m) => m.group).filter(Boolean))].sort();
   let h = `<option value="online"${sel && sel.kind !== 'group' ? ' selected' : ''}>全部在線</option>`;
   for (const g of groups) h += `<option value="g:${esc(g)}"${sel && sel.kind === 'group' && sel.group === g ? ' selected' : ''}>群組：${esc(g)}</option>`;
+  if (groups.length && machines.some((m) => !m.group) || (sel && sel.kind === 'group' && !sel.group)) h += `<option value="g:"${sel && sel.kind === 'group' && !sel.group ? ' selected' : ''}>未分組</option>`;
   return h;
 }
 function schRow(s = { name: '', enabled: true, days: [1, 2, 3, 4, 5], time: '17:15', action: 'lock', args: {}, target: { kind: 'online' } }) {
@@ -1320,27 +1322,10 @@ $('#ruleSave').onclick = async () => {
 };
 
 // ---------- 派送 ----------
-function deployTargets() {
-  const groups = [...new Set(machines.map((m) => m.group).filter(Boolean))].sort();
-  const sel = machines.filter((m) => selected.has(m.id));
-  const opts = [{ v: 'online', t: `全部在線電腦（${machines.filter((m) => m.online).length}）` }];
-  if (sel.length) opts.push({ v: 'selected', t: `目前勾選的電腦（${sel.length}）` });
-  for (const g of groups) opts.push({ v: 'g:' + g, t: `群組：${g}（${machines.filter((m) => m.group === g && m.online).length} 在線）` });
-  return opts;
-}
-function deployIds() {
-  const v = $('#depTarget').value;
-  if (v === 'selected') return machines.filter((m) => selected.has(m.id)).map((m) => m.id);
-  if (v && v.startsWith('g:')) return machines.filter((m) => m.group === v.slice(2) && m.online).map((m) => m.id);
-  return machines.filter((m) => m.online).map((m) => m.id);
-}
-function loadDeploy() {
-  const cur = $('#depTarget').value;
-  const opts = deployTargets();
-  $('#depTarget').innerHTML = opts.map((o) => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('');
-  if (opts.some((o) => o.v === cur)) $('#depTarget').value = cur;
-  loadPkgs();
-}
+// 選電腦的面板和教室、維護共用（pickPanel），有沒有分群組都能一台一台點
+const deployIds = () => machines.filter((m) => clsSel.has(m.id)).map((m) => m.id);
+const deployWho = (ids) => { const n = ids.map((id) => pcName(machines.find((m) => m.id === id))); return `${n.length} 台電腦（${n.slice(0, 5).join('、')}${n.length > 5 ? '…' : ''}）`; };
+function loadDeploy() { $('#depPick').append($('#pickPanel')); if (selected.size) clsSel = new Set(selected); renderClsPcs(); loadPkgs(); }
 // ---------- 拓樸 ----------
 let TP = null, tpMode = 'net', tpSel = '', tpTimer = null, tpFit = false, tpW = 0;
 const tpCut = (t, n) => { let w = 0, o = ''; for (const c of t) { w += c.charCodeAt(0) > 255 ? 2 : 1; if (w > n) return o + '…'; o += c; } return o; };
@@ -1417,17 +1402,20 @@ $('#tpPng').onclick = () => {
 };
 // ---------- 除錯 ----------
 let DB = null, dbTimer = null;
+const curlCmd = (u) => `curl -fsS${u.startsWith('https') ? 'k' : ''}L ${u} | sudo sh`;
 async function loadDebug() {
   clearTimeout(dbTimer);
   try { DB = await api('/api/debug'); } catch { return; }
   const u = `${DB.base}/d/${DB.code}`;
   // https 用的是自簽憑證，要先讓這次連線接受它
   $('#dbCmd').textContent = (u.startsWith('https') ? "[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; " : '') + `irm ${u} | iex`;
+  $('#dbCmdU').textContent = curlCmd(`${DB.base}/u/${DB.code}`);
   $('#dbUrl').textContent = `${DB.base}/p/${DB.code}`; $('#dbUntil').textContent = new Date(DB.until).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
   const h = DB.items.map((x, i) => `<div class="dbg"><div class="clsrow"><b>${esc(x.name)}</b><span class="muted">${new Date(x.at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${x.kind === 'auto' ? '　自動檢查' : ''}</span><span style="flex:1"></span><button class="pri mini" data-dc="${x.did}">複製</button><button class="mini" data-dx="${x.did}">刪除</button></div><details ${i === 0 ? 'open' : ''}><summary class="muted">內容</summary><pre>${esc(x.text)}</pre></details></div>`).join('') || '<p class="muted" style="margin:0">還沒有結果</p>';
   const L = $('#dbList'); if (L.dataset.k !== DB.items.map((x) => x.did).join()) { L.dataset.k = DB.items.map((x) => x.did).join(); L.innerHTML = h; }
   if (view === 'debug') dbTimer = setTimeout(loadDebug, 4000);
 }
+$('#dbCopyU').onclick = () => copyText($('#dbCmdU').textContent);
 $('#dbCopy').onclick = () => copyText($('#dbCmd').textContent);
 $('#dbCopy2').onclick = () => copyText($('#dbUrl').textContent);
 $('#dbNew').onclick = async () => { await api('/api/debug/new', {}).catch(() => {}); loadDebug(); toast('已換新，舊的不能用了'); };
@@ -1478,12 +1466,13 @@ function renderClsPcs() {
   const gs = [...new Set(machines.map((m) => m.group).filter(Boolean))].sort();
   const setOf = (g) => machines.filter((m) => (g === null ? m.online : m.group === g));
   const isOn = (ms) => ms.length > 0 && ms.length === clsSel.size && ms.every((m) => clsSel.has(m.id));
-  const h1 = [[null, '全部在線'], ...gs.map((g) => [g, g])].map(([g, t]) => { const ms = setOf(g); return `<button class="chip ${isOn(ms) ? 'on' : ''}" data-cg="${g === null ? '' : esc(g)}" ${g === null ? 'data-all="1"' : ''}>${esc(t)}（${ms.filter((m) => m.online).length}${g === null ? '' : '／' + ms.length}）</button>`; }).join('') + (clsSel.size ? '<button class="mini" id="clsNone">全部不選</button>' : '');
+  const h1 = [[null, '全部在線'], ...gs.map((g) => [g, g]), ...(gs.length && machines.some((m) => !m.group) ? [['', '未分組']] : [])].map(([g, t]) => { const ms = setOf(g); return `<button class="chip ${isOn(ms) ? 'on' : ''}" data-cg="${g === null ? '' : esc(g)}" ${g === null ? 'data-all="1"' : ''}>${esc(t)}（${ms.filter((m) => m.online).length}${g === null ? '' : '／' + ms.length}）</button>`; }).join('') + (clsSel.size ? '<button class="mini" id="clsNone">全部不選</button>' : '');
   if ($('#clsGroups').innerHTML !== h1) $('#clsGroups').innerHTML = h1;
   const h2 = [...machines].sort((a, b) => (a.group || '\uffff').localeCompare(b.group || '\uffff') || pcName(a).localeCompare(pcName(b), undefined, { numeric: true })).map((m) => `<button class="${clsSel.has(m.id) ? 'on' : ''} ${m.online ? '' : 'off'}" aria-pressed="${clsSel.has(m.id)}" data-cp="${m.id}" title="${esc(m.name)}${m.online ? '' : '（離線）'}">${esc(pcName(m))}</button>`).join('');
   if ($('#clsPcs').dataset.h !== h2) { $('#clsPcs').dataset.h = h2; $('#clsPcs').innerHTML = h2 || '<span class="muted">還沒有電腦</span>'; }
   const off = machines.filter((m) => clsSel.has(m.id) && !m.online).length;
-  $('#clsN').textContent = clsSel.size ? `已選 ${clsSel.size} 台${off ? `，其中 ${off} 台離線（不會送，之後可以重送）` : ''}` : '點上面的教室，或一台一台點選';
+  const nw = view === 'deploy' ? machines.filter((m) => clsSel.has(m.id) && m.plat).length : 0;
+  $('#clsN').textContent = clsSel.size ? `已選 ${clsSel.size} 台${off ? `，其中 ${off} 台離線（${view === 'deploy' ? '5 分鐘內沒開機就作廢' : '不會送，之後可以重送'}）` : ''}${nw ? `，其中 ${nw} 台是 macOS 或 Linux，還不能派送` : ''}` : '點上面的教室，或一台一台點選';
 }
 $('#clsGroups').onclick = (e) => {
   if (e.target.id === 'clsNone') clsSel.clear();
@@ -1881,8 +1870,8 @@ $('#depPkgs').onclick = async (e) => {
   const d = e.target.closest('[data-dep]');
   if (d) {
     const ids = deployIds();
-    if (!ids.length) { toast('沒有符合的電腦'); return; }
-    if (!confirm(`確定要把「${d.dataset.n}」派送到 ${ids.length} 台電腦，並以系統管理員身分安裝？\n\n結果會記在各電腦的「紀錄」分頁。`)) return;
+    if (!ids.length) { toast('請先在上面選電腦'); return; }
+    if (!confirm(`確定要把「${d.dataset.n}」派送到 ${deployWho(ids)}，並以系統管理員身分安裝？\n\n結果會記在各電腦的「紀錄」分頁。`)) return;
     try { const r = await api('/api/command', { ids, type: 'deploy', args: { pkgId: d.dataset.dep } }); toast(`已派送給 ${r.sent} 台` + (r.offline ? `（${r.offline} 台離線，5 分鐘內連上才會執行）` : '')); }
     catch (err) { toast('失敗：' + err.message); }
   }
@@ -1893,8 +1882,8 @@ $('#depRun').onclick = async () => {
   const cmd = $('#depCmd').value.trim();
   if (!cmd) { $('#depRunMsg').textContent = '指令是空的'; return; }
   const ids = deployIds();
-  if (!ids.length) { $('#depRunMsg').textContent = '沒有符合的電腦'; return; }
-  if (!confirm(`確定要在 ${ids.length} 台電腦以系統管理員身分執行這段指令？`)) return;
+  if (!ids.length) { $('#depRunMsg').textContent = '請先在上面選電腦'; return; }
+  if (!confirm(`確定要在 ${deployWho(ids)}以系統管理員身分執行這段指令？`)) return;
   try { const r = await api('/api/command', { ids, type: 'deploy', args: { cmd } }); $('#depRunMsg').textContent = `已送出給 ${r.sent} 台`; toast('已送出，結果看各電腦的「紀錄」'); }
   catch (err) { $('#depRunMsg').textContent = '失敗：' + err.message; }
 };
@@ -1956,7 +1945,13 @@ async function loadSetup() {
     <p>打開 <code>agent</code> 資料夾，<b>雙擊「安裝.bat」</b>，跳出「是否允許這個 App 變更你的裝置」時按<b>是</b>，它會自動安裝 PCWatch Agent、托盤圖示，並透過 <code>winget</code>（或同資料夾的 <code>UltraVNC*.exe</code>）自動靜默安裝與強化 UltraVNC 伺服器。看到綠色的「安裝完成」就好了。</p>
     <p class="muted">有還原卡或還原軟體的電腦，要先解除還原再安裝，裝完重開機確認看板上有出現，再開回還原。若某台電腦不想裝 UltraVNC，可在設定.txt 加上 <code>vnc=0</code> 或執行 <code>install.ps1 -SkipVnc</code>。</p>
   </div>
-  <div class="panel"><h3>移除</h3><p>雙擊 <code>agent</code> 資料夾裡的「移除.bat」。</p></div>
+  <div class="panel"><h3>macOS、Linux 電腦</h3>
+    <p>在那台電腦打開「終端機」，貼上這行，按 Enter，輸入那台電腦的登入密碼。看到「安裝完成」就好了。</p>
+    <div class="dbgcmd"><code id="uxCmd">讀取中…</code><button class="pri" id="uxCopy">複製</button></div>
+    <p class="muted">這行指令 <span id="uxUntil"></span> 前有效，過期重新整理這一頁就有新的。裡面帶有安裝權限，不要貼到公開的地方。<button class="mini" id="uxNew">換一組新的</button></p>
+    <p class="muted">可以用：在線狀態、軟體清單、流量、拓樸、傳檔案、開關軟體、傳訊息、鎖定、關機、黑名單。還不能用：遠端控制、看畫面、派送安裝檔、「維護」和「帳號」。<br>macOS 需要 12 以上；Linux 需要有 systemd，例如 Ubuntu、Debian。學校統一管理的 Mac，請先問負責的廠商能不能裝。</p>
+  </div>
+  <div class="panel"><h3>移除</h3><p>Windows：雙擊 <code>agent</code> 資料夾裡的「移除.bat」。</p><p>macOS、Linux：在終端機執行 <code>sudo /opt/pcwatch/pcwatch-agent uninstall</code></p></div>
   <div class="panel"><h3>進階：用指令安裝或大量安裝</h3>
     <p>以系統管理員身分執行（有網域的話，可以放進群組原則的「電腦啟動指令碼」）：</p>
     <pre>powershell -ExecutionPolicy Bypass -File .\\install.ps1 -Server ${esc(url)} -Key ${esc(s.agentKey)}</pre>
@@ -2117,6 +2112,12 @@ async function loadSetup() {
     try { await api('/api/update/settings', { autoUpdate: e.target.checked }); $('#updMsg').textContent = e.target.checked ? '已開啟 GitHub 自動更新' : '已關閉自動更新（仍可手動一鍵更新）'; }
     catch (err) { $('#updMsg').textContent = '失敗：' + err.message; }
   };
+  let uxJ = null;
+  const ux = (j) => { uxJ = j; $('#uxCmd').textContent = j.ready ? curlCmd(`${$('#suUrl').value.replace(/\/+$/, '')}/i/${j.code}`) : '伺服器上沒有 macOS、Linux 的程式，請更新伺服器'; $('#uxCopy').disabled = !j.ready; $('#uxUntil').textContent = new Date(j.until).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }); };
+  api('/api/unix').then(ux).catch(() => {});
+  $('#suUrl').addEventListener('change', () => uxJ && ux(uxJ));
+  $('#uxCopy').onclick = () => copyText($('#uxCmd').textContent);
+  $('#uxNew').onclick = async () => { try { ux(await api('/api/unix/new', {})); toast('已換新，舊的不能用了'); } catch (e) { toast('失敗：' + e.message); } };
   $('#suZip').onclick = () => { location.href = '/api/setup/package?server=' + encodeURIComponent($('#suUrl').value); };
   $('#suDl').onclick = () => { location.href = '/api/setup/config?server=' + encodeURIComponent($('#suUrl').value); };
   const setVncStat = (on, size, source) => {
