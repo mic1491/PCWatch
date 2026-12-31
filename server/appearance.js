@@ -4,7 +4,7 @@
 const MAX_IMAGE = 5 * 1024 * 1024;
 const MAX_BASE64 = Math.ceil(MAX_IMAGE / 3) * 4;
 const MAX_BODY = 2 * MAX_BASE64 + 4096;
-const layouts = ['split', 'center', 'wall'];
+const layouts = ['split', 'center', 'wall', 'school'];
 const colors = ['purple', 'blue', 'green', 'orange', 'red', 'gray'];
 const defaults = { layout: 'split', color: 'purple', name: 'PCWatch 電腦管理系統' };
 const images = ['background', 'logo'];

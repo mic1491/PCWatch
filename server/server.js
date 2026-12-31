@@ -1282,6 +1282,8 @@ const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/remote.html': ['remote.html', 'text/html; charset=utf-8'],
+  '/login-term.js': ['login-term.js', 'text/javascript; charset=utf-8'],
+  '/three.js': ['three.js', 'text/javascript; charset=utf-8', 'public, max-age=604800'],   // 登入動畫用，檔案大又很少變，讓瀏覽器記住
   '/novnc.js': ['novnc.js', 'text/javascript; charset=utf-8'],
 };
 const appearance = require('./appearance.js')({ config, saveConfig, send, writable: () => !frozen });
@@ -1311,7 +1313,7 @@ const handler = async (req, res) => {
     if (unix.pub(req, res, url)) return;
     const st = STATIC[url.pathname];
     if (st) {
-      const hdr = { 'Content-Type': st[1], 'Cache-Control': 'no-store' };
+      const hdr = { 'Content-Type': st[1], 'Cache-Control': st[2] || 'no-store' };
       if (st[1].startsWith('text/html')) hdr['X-Frame-Options'] = 'DENY';
       res.writeHead(200, hdr);
       return fs.createReadStream(path.join(PUB, st[0])).pipe(res);

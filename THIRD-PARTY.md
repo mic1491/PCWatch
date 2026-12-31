@@ -9,6 +9,13 @@
 - 說明：遠端控制(`remote.html`)的網頁端 VNC 用戶端。原始碼可在上述專案取得；
   如要重新產生這個打包檔：`npx esbuild <novnc>/lib/rfb.js --bundle --format=esm --outfile=novnc.js`
 
+## three.js
+- 檔案：`server/public/three.js`（0.188.0，用 esbuild 打包，只留登入動畫用到的部分）
+- 來源：https://github.com/mrdoob/three.js
+- 授權：MIT，Copyright © 2010-2026 three.js authors
+- 說明：登入畫面終端機的 3D 打字動畫（`server/public/login-term.js`）。由自己的伺服器提供，不連外網。
+- 重新產生：`npm pack three`，寫一個 `entry.js` 從 `three.module.js` 匯出 `login-term.js` 用到的類別，再執行 `npx esbuild entry.js --bundle --minify --format=esm --outfile=three.js`
+
 ## UltraVNC（內含官方安裝檔）
 - 檔案：`server/agent-dist/UltraVNC_setup.exe`（官方 UltraVNC 1.8.3.2 x64 安裝檔，未修改）
 - 來源：https://uvnc.com

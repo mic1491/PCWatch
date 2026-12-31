@@ -298,8 +298,16 @@ test('外觀：檢查圖片與欄位，重開及還原備份後保留', async ()
 test('外觀：登入頁的裝飾不連外、不放真實資料，登入欄位和署名都在', async () => {
   const S = await startServer(); await S.sync('real-pc-77', { name: 'REALPC77' }); const html = await (await fetch(S.base + '/')).text(), login = html.slice(html.indexOf('<div id="login"'), html.indexOf('<div class="layout">'));
   for (const id of ['loginForm', 'lgIn', 'lgUser', 'pw', 'lgCodeBox', 'lgCode', 'lgHint', 'lgNew', 'lgN1', 'lgN2', 'loginErr', 'lgGo']) assert.equal(login.split(`id="${id}"`).length, 2, id);
-  assert.match(login, /Matt@IT診療室/); assert.doesNotMatch(login, /https?:|<script|<image|REALPC77/); assert.doesNotMatch(html, /url\(["']?(https?:)?\/\//); for (const l of ['split', 'center', 'wall']) assert.ok(html.includes(`<option value="${l}">`));
+  assert.match(login, /Matt@IT診療室/); assert.doesNotMatch(login, /https?:|<script|<image|REALPC77/); assert.doesNotMatch(html, /url\(["']?(https?:)?\/\//); for (const l of ['split', 'center', 'wall', 'school']) assert.ok(html.includes(`<option value="${l}">`));
   // 舊設定或被改壞的設定：用回原本的樣子，不能卡住登入
   await S.stop(); const f = path.join(S.dir, 'data/config.json'), c = JSON.parse(fs.readFileSync(f, 'utf8')); c.appearance = { layout: 'x', color: '}body{', name: 5, logo: '壞掉', background: '' }; fs.writeFileSync(f, JSON.stringify(c));
   const N = await startServer({ dir: S.dir, port: S.port }), a = await N.api('/api/appearance'); assert.equal(a.layout, 'split'); assert.equal(a.color, 'purple'); assert.equal(a.name, 'PCWatch 電腦管理系統'); assert.equal((await N.raw('/api/appearance/logo')).status, 404); assert.equal((await N.api('/api/me')).u, 'admin'); await N.stop();
+});
+
+test('外觀：終端機的程式真的能跑、不碰網路和帳號，動畫檔由自己的伺服器提供', async () => {
+  const { run, programs } = await import(path.join(ROOT, 'server/public/login-term.js')); assert.ok(programs.length >= 5);
+  for (const p of programs) { const out = run(p); assert.ok(out.length >= 3 && out.length < 60, p); assert.doesNotMatch(p, /fetch|document|window|cookie|localStorage|import|api/); assert.ok(p.split('\n').length <= 9, '最多 9 行，不然會超出畫面'); }
+  assert.ok(programs.some((p) => run(p).includes('29 31 37 41 43 47'))); assert.ok(programs.some((p) => run(p).at(-1) === '1 2 3 4 5'));
+  const S = await startServer({ login: false }); for (const f of ['/login-term.js', '/three.js']) { const r = await fetch(S.base + f); assert.equal(r.status, 200, f); assert.match(r.headers.get('content-type'), /javascript/); assert.ok((await r.text()).length > 1000); }
+  await S.api('/api/login', { user: 'admin', password: PW }); assert.equal((await S.api('/api/appearance', { layout: 'school', color: 'gray', name: '測試' })).layout, 'school'); await S.stop();
 });
