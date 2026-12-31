@@ -6,6 +6,7 @@ const NAME = /^audit-(\d{4})(\d{2})\.log$/;
 const KEEP = 365 * 86400000;
 
 const OP = {
+  '/api/appearance': '儲存或還原外觀',
   '/api/meta': '改電腦標籤或群組', '/api/delete': '從清單移除電腦', '/api/wake': '開機', '/api/alerts': '警示標為已讀', '/api/blacklist': '改程式黑名單', '/api/rules': '改視窗規則', '/api/schedules': '改排程',
   '/api/class/send': '教室', '/api/class/retry': '教室：重送', '/api/class/delete': '刪除派送紀錄', '/api/class/apps': '改常用軟體', '/api/class/upload': '上傳上課檔案',
   '/api/package': '上傳安裝檔', '/api/package/delete': '刪除安裝檔', '/api/password': '改自己的密碼', '/api/logout': '登出',

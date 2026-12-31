@@ -913,6 +913,7 @@ async function api(req, res, url) {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(fb);
   }
+  if (req.method === 'GET' && ['/api/appearance', '/api/appearance/logo', '/api/appearance/background'].includes(p)) return appearance.get(p, res);
   if (p === '/api/login' && req.method === 'POST') return acc.login(req, res);
   if (p === '/api/logout') return acc.logout(req, res);
   if (p === '/api/local/status') {
@@ -938,6 +939,7 @@ async function api(req, res, url) {
   if (me.must) return send(res, 403, { error: '請先把臨時密碼改成自己的密碼' });
   const teach = me.role !== 'admin';
   if (teach && await teacherStop(p, req, res, url, me)) return;
+  if (req.method === 'POST' && p === '/api/appearance') return appearance.save(req, res);
   const now = Date.now(), mine = (id) => !teach || acc.sees(me, id);
 
   if (p === '/api/state') {
@@ -1282,6 +1284,7 @@ const STATIC = {
   '/remote.html': ['remote.html', 'text/html; charset=utf-8'],
   '/novnc.js': ['novnc.js', 'text/javascript; charset=utf-8'],
 };
+const appearance = require('./appearance.js')({ config, saveConfig, send, writable: () => !frozen });
 const debug = require('./debug.js')({ state, config, send, readJson, str, logEvent, clientIp, readBuffer, touch: () => { dirty = true; }, version: () => versionMeta().version, baseUrl: (req) => pickServerUrl(req) });
 const unix = require('./unix.js')({ config, send, safeEq, str, baseUrl: (req) => pickServerUrl(req) });
 const notify = require('./notify.js')({ DATA, config, saveConfig, state, send, readJson, logEvent, backupLast: () => backup.last() });

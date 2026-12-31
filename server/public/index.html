@@ -8,7 +8,8 @@
 :root{
   --bg:#edeff5;--bg1:#f5f6fa;
   --panel:#ffffff;--card:#ffffff;--ink:#1e2430;--sub:#8a93a6;--line:#ebedf3;
-  --brand:#5159e6;--brand2:#4a46d6;--brandsoft:rgba(81,89,230,.1);
+  --brand:#5159e6;--brand2:#4a46d6;--brand-light:#6067ee;--brand-dark:#4f46e5;
+  --brandsoft:color-mix(in srgb,var(--brand) 10%,transparent);
   --ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--info:#5159e6;--violet:#8b5cf6;--cyan:#06b6d4;--off:#c4ccda;
   --r:18px;--r2:12px;--sideW:224px;
   --sh:0 1px 2px rgba(23,31,56,.04),0 4px 16px rgba(23,31,56,.06);
@@ -36,7 +37,7 @@ button,input,select{font:inherit}
 button{border:1px solid var(--line);background:#fff;border-radius:var(--r2);padding:7px 15px;cursor:pointer;color:var(--brand2);font-weight:600;transition:transform .08s,box-shadow .15s,background .15s,opacity .15s}
 button:active{transform:scale(.96)}
 button:hover{background:#f5f8ff;border-color:#dce3f1}
-button.pri{background:linear-gradient(135deg,#6067ee,#4f46e5);border:0;color:#fff;box-shadow:0 6px 16px rgba(81,89,230,.33)}
+button.pri{background:linear-gradient(135deg,var(--brand-light),var(--brand-dark));border:0;color:#fff;box-shadow:0 6px 16px color-mix(in srgb,var(--brand) 33%,transparent)}
 button.pri:hover{opacity:.92}
 button.danger{color:#fff;border:0;background:linear-gradient(135deg,#ef4444,#f97316)}
 button.danger:hover{opacity:.92}
@@ -50,7 +51,7 @@ input[type=checkbox]{accent-color:var(--brand);width:17px;height:17px}
 .layout{display:flex;min-height:100vh}
 .sidebar{width:var(--sideW);flex:none;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:18px 14px;gap:2px;background:#fff;border-right:1px solid var(--line);z-index:4}
 .brand{display:flex;align-items:center;gap:11px;padding:4px 8px 16px}
-.brand-logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,#6067ee,#4f46e5);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:19px;box-shadow:0 6px 16px rgba(81,89,230,.35)}
+.brand-logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,var(--brand-light),var(--brand-dark));color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:19px;box-shadow:0 6px 16px color-mix(in srgb,var(--brand) 35%,transparent)}
 .brand-name{font-weight:800;font-size:17px;letter-spacing:-.3px}
 .brand-ver{font-size:11px;color:var(--sub)}
 .sidebar nav{display:flex;flex-direction:column;gap:3px;flex:1;overflow:auto}
@@ -59,7 +60,7 @@ input[type=checkbox]{accent-color:var(--brand);width:17px;height:17px}
 .sidebar nav button{display:flex;align-items:center;gap:11px;text-align:left;width:100%;background:transparent;border:0;color:#5c6473;padding:9px 11px;border-radius:11px;font-weight:600;font-size:14.5px}
 .sidebar nav button .ni{font-size:16px;width:22px;flex:none;text-align:center}
 .sidebar nav button:hover{background:#f2f3f8;color:var(--brand2)}
-.sidebar nav button.on{background:var(--brand);color:#fff;box-shadow:0 7px 18px rgba(81,89,230,.33)}
+.sidebar nav button.on{background:var(--brand);color:#fff;box-shadow:0 7px 18px color-mix(in srgb,var(--brand) 33%,transparent)}
 .badge{background:var(--bad);color:#fff;border-radius:999px;padding:0 6px;font-size:11px;margin-left:auto;font-weight:800}
 .side-foot{display:flex;flex-direction:column;gap:8px;padding-top:12px;margin-top:4px;border-top:1px solid var(--line)}
 .side-foot .stat{font-size:12.5px;color:var(--sub);padding:0 4px}
@@ -74,7 +75,7 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .kpi-n{font-size:26px;font-weight:800;letter-spacing:-.5px;line-height:1.05}
 .kpi-n .kpi-sub{font-size:13px;color:var(--sub);font-weight:600;margin-left:3px}
 .kpi-l{font-size:12.5px;color:var(--sub);margin-top:5px;font-weight:600}
-.kpi.hl{background:linear-gradient(135deg,#6067ee,#4f46e5);border:0;color:#fff;box-shadow:0 10px 26px rgba(79,70,229,.32)}
+.kpi.hl{background:linear-gradient(135deg,var(--brand-light),var(--brand-dark));border:0;color:#fff;box-shadow:0 10px 26px color-mix(in srgb,var(--brand) 32%,transparent)}
 .kpi.hl .kpi-l{color:rgba(255,255,255,.82)}
 .kpi.hl .kpi-n .kpi-sub{color:rgba(255,255,255,.8)}
 .kpi.hl .kpi-ic{background:rgba(255,255,255,.2)!important;color:#fff!important}
@@ -88,7 +89,7 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .chips{display:flex;gap:7px;flex-wrap:wrap}
 .chip{border-radius:999px;padding:6px 14px;font-size:13px;background:#fff;border:1px solid #e3e8f2;color:var(--ink);font-weight:600}
 .chip:hover{border-color:#cdd6e8}
-.chip.on{background:linear-gradient(135deg,#6067ee,#4f46e5);color:#fff;border-color:transparent;box-shadow:0 4px 12px rgba(81,89,230,.3)}
+.chip.on{background:linear-gradient(135deg,var(--brand-light),var(--brand-dark));color:#fff;border-color:transparent;box-shadow:0 4px 12px color-mix(in srgb,var(--brand) 30%,transparent)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:10px}
 .pc{background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 12px;cursor:pointer;position:relative;box-shadow:var(--sh);transition:transform .14s,box-shadow .18s}
 .pc:hover{box-shadow:var(--shh);transform:translateY(-2px)}
@@ -119,7 +120,7 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .pc .bars{display:flex;gap:12px;margin-top:5px;line-height:1.35;font-size:11.5px;color:var(--sub)}
 .bar{flex:1}
 .bar i{display:block;height:5px;background:#eef1f8;border-radius:999px;overflow:hidden;margin-top:2px}
-.bar i b{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#6d75f0,#4f46e5)}
+.bar i b{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--brand-light),var(--brand-dark))}
 .bars .bar:nth-child(2) i b{background:linear-gradient(90deg,#a78bfa,#8b5cf6)}
 .cbar{display:flex;align-items:center;gap:7px;margin-top:5px;line-height:1.35;font-size:11.5px;color:var(--sub);white-space:nowrap}
 .cbar i{flex:1;margin:0}
@@ -132,7 +133,7 @@ main{padding:22px 26px 90px;max-width:1360px;margin:0 auto}
 .pc .fg .idle{color:var(--warn);font-weight:600}
 .pc .alert{position:absolute;top:-7px;right:-8px;min-width:20px;height:20px;padding:0 5px;border:2px solid #fff;border-radius:999px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;line-height:16px;text-align:center}
 .group-h{font-weight:800;color:var(--ink);margin:22px 0 11px;font-size:17px;letter-spacing:-.3px;display:flex;align-items:center;gap:9px}
-.group-h::before{content:"";width:5px;height:18px;border-radius:3px;background:linear-gradient(#6067ee,#4f46e5)}
+.group-h::before{content:"";width:5px;height:18px;border-radius:3px;background:linear-gradient(var(--brand-light),var(--brand-dark))}
 .ipl{display:block;font-variant-numeric:tabular-nums}
 .ipl i{display:inline-block;font-style:normal;font-size:10.5px;font-weight:700;color:var(--brand2);background:var(--brandsoft);border-radius:5px;padding:0 5px;margin-right:6px;line-height:16px}
 .wbar{background:#fef2f2;color:#991b1b;border:1px solid #fecaca;border-radius:12px;padding:10px 16px;margin-bottom:8px;font-weight:600;overflow-wrap:anywhere}.wbar.ok{background:#f0fdf4;color:#166534;border-color:#bbf7d0}
@@ -141,7 +142,7 @@ input[type=time]{border:1px solid #dde3ef;border-radius:var(--r2);padding:7px 10
 .sticky{background:#fff9d6}.sticky textarea{width:100%;border:1px solid #e5d98a;border-radius:var(--r2);padding:10px 13px;font:inherit;background:#fffdf0;color:var(--ink);margin:8px 0;resize:vertical}
 .dbg pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;max-height:420px;overflow:auto;margin:8px 0}
 .dbg{border-bottom:1px solid var(--line);padding:12px 0}.dbg:last-child{border-bottom:0}
-.tpbox{overflow-x:auto;margin:14px 0 8px}.tpbox svg{display:block}.tpbox g[data-z],.tpbox g[data-p]{cursor:pointer}.tpbox g[data-z]:focus-visible rect:first-child{stroke:#4f46e5;stroke-width:3}
+.tpbox{overflow-x:auto;margin:14px 0 8px}.tpbox svg{display:block}.tpbox g[data-z],.tpbox g[data-p]{cursor:pointer}.tpbox g[data-z]:focus-visible rect:first-child{stroke:var(--brand-dark);stroke-width:3}
 .tpkey{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}.tpkey i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px}
 .tpinfo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px 18px;margin:12px 0}.tpinfo b{display:block;overflow-wrap:anywhere}
 .mtabs{margin-bottom:14px}
@@ -236,7 +237,7 @@ th.num{text-align:right}
 .dh .muted{color:rgba(255,255,255,.82)}
 .panel{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:17px 19px;margin-bottom:16px;box-shadow:var(--sh)}
 .panel h3{margin:0 0 11px;font-size:16px;font-weight:800;letter-spacing:-.3px;display:flex;align-items:center;gap:8px}
-.panel h3::before{content:"";width:5px;height:17px;border-radius:3px;background:linear-gradient(#6067ee,#4f46e5);flex:none}
+.panel h3::before{content:"";width:5px;height:17px;border-radius:3px;background:linear-gradient(var(--brand-light),var(--brand-dark));flex:none}
 .muted{color:var(--sub)}
 .tag{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;background:#eef1f8;color:#55617a;font-weight:700}
 .tag.kill{background:#fdeaea;color:#d33}
@@ -254,7 +255,7 @@ pre code{background:transparent;padding:0;color:#e7ebf5}
 .shade{position:fixed;inset:0;background:rgba(38,48,67,.38);display:none;z-index:8;backdrop-filter:blur(2px)}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,100%);background:var(--bg1);box-shadow:-12px 0 44px rgba(38,48,67,.22);display:none;flex-direction:column;z-index:9}
 .open .shade{display:block}.open .drawer{display:flex}
-.dh{background:linear-gradient(135deg,#6067ee,#4f46e5);color:#fff;padding:16px 19px;box-shadow:0 6px 18px rgba(81,89,230,.28)}
+.dh{background:linear-gradient(135deg,var(--brand-light),var(--brand-dark));color:#fff;padding:16px 19px;box-shadow:0 6px 18px color-mix(in srgb,var(--brand) 28%,transparent)}
 .dh .t{display:flex;align-items:center;gap:9px}
 .dh h2{margin:0;font-size:20px;flex:1;font-weight:800;letter-spacing:-.4px;color:#fff}
 .dh .acts{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}
@@ -271,20 +272,16 @@ dt{color:var(--sub);font-weight:600}dd{margin:0;word-break:break-all}
 canvas{width:100%;height:220px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--sh)}
 .legend{display:flex;gap:16px;font-size:13px;margin:8px 0;color:var(--sub)}
 .legend span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
-#login{position:fixed;inset:0;background:radial-gradient(900px 500px at 100% 0%,#e6e8fb 0%,transparent 55%),radial-gradient(800px 560px at 0% 100%,#e9ecf6 0%,transparent 55%),var(--bg);display:flex;align-items:center;justify-content:center;z-index:20}
-#login form{background:#fff;padding:34px;border-radius:20px;box-shadow:0 24px 60px rgba(38,48,67,.22);width:330px;display:flex;flex-direction:column;gap:13px}
 .slogan{border-top:1px solid var(--line);margin-top:8px;padding-top:16px;text-align:center;display:flex;flex-direction:column;gap:3px}.slogan span{font-size:12.5px;color:var(--sub)}
 body.teacher .adm{display:none!important}
 #acList td,#acList th{white-space:nowrap}#auList table{min-width:720px}
 .toolbar input[type=date]{border:1px solid #e3e8f2;border-radius:12px;padding:8px 10px;font:inherit;font-size:13px;color:var(--ink);background:#fff}
 .side-foot .who{font-size:13px;font-weight:600;padding:0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#lgIn,#lgNew{display:flex;flex-direction:column;gap:13px}#lgIn[hidden],#lgNew[hidden],#login label[hidden]{display:none}
-#login label{font-size:13px;color:var(--sub);display:flex;flex-direction:column;gap:5px}#login .muted{line-height:1.5}
+.login-in,.login-new{display:flex;flex-direction:column;gap:13px}.login-in[hidden],.login-new[hidden],.login-screen label[hidden]{display:none}
 .acform{display:grid;gap:12px;max-width:560px}.acform label{display:grid;gap:5px;font-size:13px;color:var(--sub)}.acform input[type=text],.acform input[type=password],.acform select{width:100%}
 .acgs{display:flex;flex-wrap:wrap;gap:8px}.pwshow{font:700 22px/1.4 ui-monospace,Consolas,monospace;background:#f3f5fb;border-radius:12px;padding:12px 16px;margin:10px 0;user-select:all;word-break:break-all}
 .qr{width:200px;height:200px;border:1px solid var(--line);border-radius:12px;overflow:hidden}.qr svg{display:block;width:100%;height:100%}
 .codes{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;font:600 16px ui-monospace,Consolas,monospace;max-width:560px;margin:10px 0}
-#login h2{margin:0 0 4px;font-size:22px;font-weight:800;letter-spacing:-.4px}
 .err{color:var(--bad);font-size:13px;min-height:18px;font-weight:600}
 #toast{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#273244;color:#fff;padding:10px 18px;border-radius:999px;display:none;z-index:30;box-shadow:0 12px 34px rgba(38,48,67,.4);font-weight:600}
 .bl-row{display:flex;gap:7px;margin-bottom:7px;align-items:center}
@@ -337,19 +334,285 @@ input,select{max-width:100%}
 dl{grid-template-columns:92px 1fr}
 #t-procs{overflow-x:auto}
 }
+[data-color=purple]{--brand:#5159e6;--brand2:#4a46d6;--brand-light:#6067ee;--brand-dark:#4f46e5}
+[data-color=blue]{--brand:#1d4ed8;--brand2:#1e40af;--brand-light:#2563eb;--brand-dark:#1d4ed8}
+[data-color=green]{--brand:#047857;--brand2:#065f46;--brand-light:#087c60;--brand-dark:#066349}
+[data-color=orange]{--brand:#a4410c;--brand2:#873309;--brand-light:#ad470c;--brand-dark:#92380a}
+[data-color=red]{--brand:#b91c3b;--brand2:#9f1239;--brand-light:#be2044;--brand-dark:#a01635}
+[data-color=gray]{--brand:#475569;--brand2:#334155;--brand-light:#526176;--brand-dark:#3e4b60}
+[data-color]{--brandsoft:color-mix(in srgb,var(--brand) 10%,transparent)}
+a{color:var(--brand2)}
+.brand-logo{flex:none;overflow:hidden;position:relative}
+.theme-logo .monitor-mark{position:relative;width:1.03em;height:.73em;margin-top:-.13em;border:.095em solid currentColor;border-radius:.14em}
+.monitor-mark::before,.monitor-mark::after{content:"";position:absolute;background:currentColor}
+.monitor-mark::before{width:.115em;height:.115em;right:.075em;top:.075em;border-radius:50%}
+.monitor-mark::after{width:.46em;height:.29em;left:50%;top:100%;transform:translateX(-50%);border-radius:.045em;clip-path:polygon(37% 0,63% 0,63% 58%,100% 58%,100% 100%,0 100%,0 58%,37% 58%)}
+.theme-logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff}
+.theme-logo:has(img:not([hidden])) .monitor-mark{display:none}
+.brand-name{overflow-wrap:anywhere}
+
+#login{position:fixed;inset:0;z-index:20;container-type:inline-size;overflow:auto}
+.login-screen{
+  position:relative;display:grid;isolation:isolate;min-height:100%;
+  --login-ink:#171a2b;--login-sub:#566078;--login-line:#e1e3ed;
+  color:var(--login-ink);background:#f8f7fb;
+}
+.login-wrap{display:grid;place-items:center;min-width:0;padding:32px 24px}
+.login-screen form{
+  display:flex;flex-direction:column;gap:18px;
+  width:min(100%,410px);padding:36px;
+  background:#fff;border:1px solid #ffffffdc;border-radius:24px;
+}
+.login-screen label{display:grid;gap:7px;color:var(--login-ink);font-size:13px;font-weight:650}
+.login-screen input{
+  width:100%;min-width:0;min-height:46px;border:1px solid #a8adc1;
+  border-radius:10px;background:#fff;color:var(--login-ink);
+}
+.login-screen input:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brandsoft)}
+.login-screen .muted,.login-screen .slogan span{color:var(--login-sub);line-height:1.6;font-size:12px}
+.login-screen .login-hint{padding:9px 11px;border-radius:8px;background:color-mix(in srgb,var(--brand) 6%,#fafafe)}
+.login-screen .login-hint b{font-weight:750}
+.login-screen .err{color:#b91c1c;min-height:0}
+.login-screen .err:empty{display:none}
+.login-screen .slogan{margin:1px 0 0;padding-top:15px;border-color:var(--login-line)}
+.login-screen button.pri{
+  min-height:48px;border-radius:10px;background:var(--brand-dark);font-size:14px;
+  letter-spacing:.12em;box-shadow:0 5px 12px color-mix(in srgb,var(--brand) 24%,transparent);
+}
+.login-screen button.pri:focus-visible{outline:2px solid var(--login-ink);outline-offset:3px}
+.login-heading{display:grid;justify-items:center;gap:13px;text-align:center;margin-bottom:4px}
+.login-heading h2{margin:0;overflow-wrap:anywhere;text-wrap:balance}
+.login-heading h2{font-size:20px;line-height:1.35;font-weight:780;letter-spacing:-.035em}
+.login-screen .brand-logo{width:48px;height:48px;font-size:25px;border-radius:14px}
+.login-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+.login-art{display:none}
+.login-screen .lgph::placeholder{color:transparent}
+
+/* 左右分開（開發小組）、乾淨置中（復古終端機）：共用米白紙底、襯線字、同一張登入卡 */
+.login-screen:is([data-layout=split],[data-layout=center]){
+  --login-ink:#503e30;--login-sub:#6d5847;--login-line:#e0d0b6;
+  background:radial-gradient(#97653210 .7px,transparent 1px) 0 0/4px 4px,#fff7eb;
+  font-family:Georgia,"Noto Serif TC","Noto Serif CJK TC","Songti TC","Microsoft JhengHei",serif;
+}
+.login-screen:is([data-layout=split],[data-layout=center]) form{
+  gap:15px;padding:38px 32px 30px;background:#fff8ee;border-color:#968265;border-radius:20px;box-shadow:0 12px 35px #523d2914;
+}
+.login-screen:is([data-layout=split],[data-layout=center]) input{background:#fffcf6;border-color:#99856e;border-radius:11px;padding:11px 17px;font-size:17px}
+.login-screen:is([data-layout=split],[data-layout=center]) input:focus{border-color:var(--brand)}
+.login-screen:is([data-layout=split],[data-layout=center]) .lgph::placeholder{color:#6d5847;opacity:1}
+.login-screen:is([data-layout=split],[data-layout=center]) .lb{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.login-screen:is([data-layout=split],[data-layout=center]) .login-hint{background:#f6ead6}
+.login-screen:is([data-layout=split],[data-layout=center]) button.pri{
+  min-height:54px;border-radius:11px;font-size:20px;font-weight:700;letter-spacing:.3em;text-indent:.3em;box-shadow:none;
+  background:color-mix(in srgb,var(--brand-dark) 84%,#26332f);
+}
+.login-screen:is([data-layout=split],[data-layout=center]) button.pri.long{font-size:17px;letter-spacing:.06em;text-indent:.06em}
+.login-screen:is([data-layout=split],[data-layout=center]) .login-heading{gap:10px;margin-bottom:12px}
+.login-screen:is([data-layout=split],[data-layout=center]) .brand-logo{width:96px;height:72px;border-radius:0;font-size:70px;color:var(--login-ink);background:none;box-shadow:none}
+.login-screen:is([data-layout=split],[data-layout=center]) .brand-logo img{background:none}
+.login-screen:is([data-layout=split],[data-layout=center]) h2{font-size:29px;letter-spacing:.01em;font-weight:700}
+.login-screen:is([data-layout=split],[data-layout=center]) h2 span{display:block;font-size:23px;letter-spacing:.13em;text-indent:.13em}
+.login-screen:is([data-layout=split],[data-layout=center]) h2 span:first-child{font-size:48px;line-height:1.15;letter-spacing:0;text-indent:0}
+.login-screen:is([data-layout=split],[data-layout=center]) .slogan{border:0;padding-top:4px;display:block}
+.login-screen:is([data-layout=split],[data-layout=center]) .slogan span{font-size:14.5px;font-weight:700;color:var(--login-ink)}
+.login-screen:is([data-layout=split],[data-layout=center]) .slogan span::before{content:"—　"}
+.login-screen:is([data-layout=split],[data-layout=center]) .slogan span::after{content:"　—"}
+
+.login-term{
+  position:relative;overflow:hidden;border:1px solid #92937b;border-radius:20px;color:#234c46;
+  background:linear-gradient(130deg,transparent 74%,#fff5 74% 76%,transparent 76% 77%,#fff5 77% 78%,transparent 78%),#acc0a52b;
+}
+.login-term .dots{display:block;border-bottom:1px solid #92937b;padding:8px 16px;letter-spacing:5px;font:13px/1.5 sans-serif}
+.login-term pre{margin:0;padding:0;background:none;color:inherit;border-radius:0;overflow:hidden;font-family:ui-monospace,Consolas,"DejaVu Sans Mono",monospace}
+.login-term b{color:#a55535}
+.login-term .cur{display:inline-block;width:.55em;height:1.05em;margin-left:1px;vertical-align:-.17em;background:currentColor;animation:login-blink 1s steps(2) infinite}
+@keyframes login-blink{50%{opacity:0}}
+
+.login-screen[data-layout=split]{
+  grid-template-columns:minmax(0,650px) minmax(0,410px);justify-content:center;align-content:center;align-items:center;
+  gap:6cqw;padding:28px 4cqw;
+}
+.login-screen[data-layout=split] .login-wrap{padding:0}
+.login-screen[data-layout=split] .login-art{display:block;min-width:0}
+.login-screen[data-layout=split] .login-term pre{padding:22px 5% 20px;font-size:clamp(11px,1.45cqw,21px);line-height:1.65}
+.login-screen[data-layout=split] .term-n,.login-screen[data-layout=split] .term-more,.login-screen[data-layout=split] .term-log{display:none}
+.login-team{display:block;width:84%;margin:14px auto 0;overflow:visible}
+.login-team .arm{animation:login-type .5s ease-in-out infinite alternate}
+.login-team .arm.r{animation-delay:-.27s}
+.login-team g:nth-of-type(2)>.arm{animation-duration:.42s}.login-team g:nth-of-type(3)>.arm{animation-duration:.6s}
+.login-team .eye{transform-box:fill-box;transform-origin:center;animation:login-wink 5s infinite}
+.login-team g:nth-of-type(2) .eye{animation-delay:-1.8s}.login-team g:nth-of-type(3) .eye{animation-delay:-3.3s}
+@keyframes login-type{from{transform:translateY(-3px)}to{transform:translateY(1px)}}
+@keyframes login-wink{0%,95%,100%{transform:none}97.5%{transform:scaleY(.12)}}
+/* 有自訂背景圖時，用圖代替插畫；圖壞掉會自動換回插畫 */
+.login-screen[data-layout=split]>.login-photo{display:none}
+.login-screen[data-layout=split] .login-art .login-photo{position:static;display:block;height:auto;aspect-ratio:4/3;border:1px solid #92937b;border-radius:20px}
+.login-art .login-photo:not([hidden])~*{display:none}
+
+.login-screen[data-layout=center] .login-art{display:block;position:absolute;z-index:-1;inset:clamp(12px,5%,45px) clamp(8px,3%,43px)}
+.login-screen[data-layout=center] .login-art .login-photo,.login-screen[data-layout=center] .login-team{display:none}
+.login-screen[data-layout=center] .login-term{height:100%}
+.login-screen[data-layout=center] .login-term pre{position:absolute;top:36px;padding:3.2% 2.1%;font-size:clamp(12px,1.15cqw,18px);line-height:2.05;opacity:.57}
+.login-screen[data-layout=center] .login-term .term-log{right:0;text-align:left}
+.login-screen[data-layout=center]:has(>.login-photo:not([hidden])) .login-art{display:none}
+.login-screen[data-layout=center]>.login-photo{opacity:1}
+@media(prefers-reduced-motion:reduce){.login-term .cur,.login-team .arm,.login-team .eye{animation:none}}
+
+/* 深色電腦牆：綠色數位雨淡入登入面板下方的黑底。 */
+.login-screen[data-layout=wall]{
+  --login-ink:#f5f3ff;--login-sub:#c4c0d4;--login-line:#d4ccff29;
+  --wall-photo-height:clamp(230px,55dvh,600px);
+  background:#080e0a;
+}
+.login-screen[data-layout=wall]::after,.login-rain{
+  position:absolute;inset:0 0 auto;height:var(--wall-photo-height);pointer-events:none;
+}
+.login-screen[data-layout=wall]::after{
+  content:"";z-index:-1;
+  background:linear-gradient(180deg,transparent 34%,#080e0a99 82%,#080e0a);
+}
+.login-screen[data-layout=wall]>.login-photo{
+  z-index:-2;height:var(--wall-photo-height);object-position:center;
+}
+.login-rain{display:none}
+.login-screen[data-layout=wall] .login-rain{
+  display:flex;justify-content:space-evenly;align-items:flex-start;z-index:-2;overflow:hidden;
+  background:radial-gradient(ellipse at 58% 28%,#10351d,#06120a 70%,#050d07);
+}
+.login-screen[data-layout=wall]>.login-photo:not([hidden])+.login-rain{display:none}
+.login-rain span{
+  flex:0 0 clamp(9px,2.2cqw,23px);
+  font:600 clamp(10px,1.35cqw,16px)/1.3 ui-monospace,Consolas,monospace;
+  white-space:pre;text-align:center;color:transparent;
+  background:linear-gradient(180deg,transparent 4%,#1d7e41 46%,#56ea91 94%,#c0ffe0);
+  background-clip:text;
+  animation:login-rain-fall var(--rain-duration) linear var(--rain-delay) infinite;
+}
+.login-rain span:nth-child(3n){opacity:.55}
+.login-rain span:nth-child(7n){opacity:.8}
+@keyframes login-rain-fall{
+  from{transform:translateY(-100%)}
+  to{transform:translateY(var(--wall-photo-height))}
+}
+@media(prefers-reduced-motion:reduce){
+  .login-rain span{animation:none;transform:translateY(var(--rain-static))}
+}
+.login-screen[data-layout=wall] .login-wrap{
+  align-items:start;padding-top:calc(var(--wall-photo-height) - 118px);padding-bottom:32px;
+}
+.login-screen[data-layout=wall] form{
+  display:grid;grid-template-columns:minmax(150px,.7fr) minmax(0,1.7fr);
+  gap:13px 36px;width:min(100%,830px);padding:28px 32px 24px;
+  background:#191627;border:1px solid #554c6b;border-radius:18px;
+  box-shadow:0 24px 70px #08061480;
+}
+.login-screen[data-layout=wall] .login-heading{
+  grid-column:1;grid-row:1 / span 2;justify-items:start;align-content:start;text-align:left;gap:13px;
+}
+.login-screen[data-layout=wall] .login-heading h2{max-width:15ch;font-size:20px;text-wrap:wrap}
+.login-screen[data-layout=wall] .brand-logo{
+  background:#f2eaff;color:#231b42;box-shadow:none;
+}
+.login-screen[data-layout=wall] .login-in,.login-screen[data-layout=wall] .login-new{
+  grid-column:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 13px;
+}
+.login-screen[data-layout=wall] .login-code,.login-screen[data-layout=wall] .login-hint,
+.login-screen[data-layout=wall] .login-new .muted{grid-column:1 / -1}
+.login-screen[data-layout=wall] .err,.login-screen[data-layout=wall] button.pri{grid-column:2}
+.login-screen[data-layout=wall] .slogan{grid-column:1 / -1;text-align:left}
+.login-screen[data-layout=wall] input{background:#110f22;border-color:#858093}
+.login-screen[data-layout=wall] input:not(.lgph)::placeholder{color:var(--login-sub)}
+.login-screen[data-layout=wall] input:focus{border-color:#ddd6ff;box-shadow:0 0 0 3px #ddd6ff26}
+.login-screen[data-layout=wall] .login-hint{background:transparent;padding:0}
+.login-screen[data-layout=wall] .err{color:#ffb5ba}
+.login-screen[data-layout=wall] button.pri{
+  justify-self:end;min-width:154px;max-width:100%;padding-inline:20px;
+  background:color-mix(in srgb,var(--brand) 32%,#f1eaff);color:#15112d;box-shadow:none;
+}
+@container (max-width: 850px){
+  .login-screen[data-layout=split]{grid-template-columns:minmax(0,380px);gap:14px;padding:18px 16px}
+  .login-screen[data-layout=split] .login-term .dots{padding:5px 14px}
+  .login-screen[data-layout=split] .login-term pre{padding:12px 5%;font-size:11px}
+  .login-team{width:62%;margin-top:6px}
+  .login-screen[data-layout=split] .login-art .login-photo{aspect-ratio:16/7}
+  .login-screen[data-layout=center] .login-term .term-log{display:none}
+  .login-screen[data-layout=center] .login-art{inset:2%}
+  .login-screen[data-layout=center] .login-wrap{padding:22px}
+  .login-screen:is([data-layout=split],[data-layout=center]) form{width:min(100%,380px);padding:20px;gap:11px}
+  .login-screen:is([data-layout=split],[data-layout=center]) .login-heading{gap:4px;margin-bottom:4px}
+  .login-screen:is([data-layout=split],[data-layout=center]) .brand-logo{width:76px;height:56px;font-size:54px}
+  .login-screen:is([data-layout=split],[data-layout=center]) h2{font-size:23px}
+  .login-screen:is([data-layout=split],[data-layout=center]) h2 span{font-size:18px}
+  .login-screen:is([data-layout=split],[data-layout=center]) h2 span:first-child{font-size:34px}
+  .login-screen:is([data-layout=split],[data-layout=center]) button.pri{min-height:48px;font-size:19px}
+}
+@container (max-width: 660px){
+  .login-rain span:nth-child(n+24){display:none}
+  .login-screen[data-layout=wall]{--wall-photo-height:clamp(190px,36dvh,300px)}
+  .login-screen[data-layout=wall] .login-wrap{padding:calc(var(--wall-photo-height) - 55px) 22px 22px}
+  .login-screen[data-layout=wall] form{display:flex;max-width:390px;padding:22px;gap:14px}
+  .login-screen[data-layout=wall] .login-heading{display:flex;align-items:center;gap:12px}
+  .login-screen[data-layout=wall] .login-heading h2{max-width:none;font-size:18px}
+  .login-screen[data-layout=wall] .brand-logo{width:38px;height:38px;font-size:20px;border-radius:11px}
+  .login-screen[data-layout=wall] .login-in,.login-screen[data-layout=wall] .login-new{grid-template-columns:1fr}
+}
+@container (max-width: 360px){
+  .login-screen[data-layout=wall] .login-wrap{padding-inline:18px}
+  .login-screen[data-layout=wall] form{padding:18px}
+}
+#apPreview{padding:0;border:0;border-radius:16px;width:min(1060px,calc(100% - 28px));max-width:none}
+#apPreview::backdrop{background:#111827a6}
+#apPreview form[method=dialog]{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;gap:12px}
+#apMock{height:min(650px,calc(100dvh - 100px));overflow:auto;container-type:inline-size}
+.ap-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ap-image{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.ap-image input{max-width:100%}
+.ap-image img{width:64px;height:42px;object-fit:contain;background:#edf0f6;border-radius:5px}
 </style>
 </head>
 <body>
 <div id="login" hidden>
-  <form id="loginForm">
-    <h2>PCWatch 電腦管理系統</h2>
-    <div id="lgIn">
-      <label>帳號<input type="text" id="lgUser" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
-      <label>密碼<input type="password" id="pw" autocomplete="current-password"></label>
-      <label id="lgCodeBox" hidden>手機驗證碼<input type="text" id="lgCode" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位數字，或一組備用碼"></label>
-      <div class="muted" id="lgHint" hidden>原本就在用的人，帳號請填 <b>admin</b>，密碼不變。</div>
+  <div id="loginScreen" class="login-screen" data-layout="split">
+    <!-- 裝飾用：程式碼和數字都是寫死的，不會放真實設備或帳號資料 -->
+    <div class="login-art" aria-hidden="true"><img class="login-photo" alt="" hidden>
+      <div class="login-term"><span class="dots">●●●</span><pre class="term-code"></pre><pre class="term-log"></pre></div>
+      <svg class="login-team" viewBox="0 -12 540 192" fill="#fff6e6" stroke="#634e38" stroke-width="2.4" stroke-linejoin="round">
+        <path d="M14 96v70h8V96h496v70h8V96M2 94h536v7H2z" fill="#e5c79e"/><path d="M2 94L36 53h468l34 41z"/>
+        <g transform="translate(100)">
+          <path d="M-23 170l5-39h36l5 39M0 132v41" stroke-width="5"/><ellipse cy="132" rx="34" ry="10" fill="#dbb386"/>
+          <path d="M-56 65H56l6 17H-62z" fill="#ecd6b4"/><path d="M-50 71H51M-51 77H52" stroke-dasharray="6 3"/>
+          <path class="arm" d="M-14 74Q-26 88-45 71L-49 78Q-38 92-20 88"/><path class="arm r" d="M14 74Q26 88 45 71L49 78Q38 92 20 88"/>
+          <path d="M-15 70Q-36 134 0 131Q36 134 15 70Z"/>
+          <path d="M0 8V-3"/><circle cy="-6" r="4" fill="#e8b75c"/><rect x="-36" y="8" width="72" height="60" rx="27" fill="#a9cbb4"/><path d="M-36 31h-7v15h7M36 31h7v15h-7" fill="#a9cbb4"/><rect x="-25" y="24" width="50" height="26" rx="13" fill="#2f4d48"/><circle class="eye" cx="-11" cy="37" r="4.5" fill="#fff6e6" stroke="none"/><circle class="eye" cx="11" cy="37" r="4.5" fill="#fff6e6" stroke="none"/>
+        </g>
+        <g transform="translate(270)">
+          <path d="M-23 170l5-39h36l5 39M0 132v41" stroke-width="5"/><ellipse cy="132" rx="34" ry="10" fill="#dbb386"/>
+          <path d="M-56 65H56l6 17H-62z" fill="#ecd6b4"/><path d="M-50 71H51M-51 77H52" stroke-dasharray="6 3"/>
+          <path class="arm" d="M-14 74Q-26 88-45 71L-49 78Q-38 92-20 88"/><path class="arm r" d="M14 74Q26 88 45 71L49 78Q38 92 20 88"/>
+          <path d="M-15 70Q-36 134 0 131Q36 134 15 70Z"/>
+          <path d="M-12 8L-22-6M12 8L22-6"/><rect x="-41" y="8" width="82" height="60" rx="8" fill="#e9c37a"/><rect x="-31" y="16" width="62" height="38" rx="5" fill="#fff6e6"/><path class="eye" d="M-15 26v9" stroke-width="5" stroke-linecap="round"/><path class="eye" d="M15 26v9" stroke-width="5" stroke-linecap="round"/><path d="M-9 43Q0 50 9 43" stroke-linecap="round" fill="none"/><path d="M20 61h12" stroke-width="3"/>
+        </g>
+        <g transform="translate(440)">
+          <path d="M-23 170l5-39h36l5 39M0 132v41" stroke-width="5"/><ellipse cy="132" rx="34" ry="10" fill="#dbb386"/>
+          <path d="M-56 65H56l6 17H-62z" fill="#ecd6b4"/><path d="M-50 71H51M-51 77H52" stroke-dasharray="6 3"/>
+          <path class="arm" d="M-14 74Q-26 88-45 71L-49 78Q-38 92-20 88"/><path class="arm r" d="M14 74Q26 88 45 71L49 78Q38 92 20 88"/>
+          <path d="M-15 70Q-36 134 0 131Q36 134 15 70Z"/>
+          <path d="M-33 26L-30-4L-8 12M33 26L30-4L8 12" fill="#b9c4dc"/><path d="M-36 40Q-36 10 0 10T36 40Q36 69 0 69T-36 40Z" fill="#b9c4dc"/><circle class="eye" cx="-14" cy="38" r="5" fill="#503e30" stroke="none"/><circle class="eye" cx="14" cy="38" r="5" fill="#503e30" stroke="none"/><path d="M-6 49Q-3 54 0 49Q3 54 6 49" fill="none" stroke-linecap="round"/><path d="M-27 48l-14-3M-27 53l-13 3M27 48l14-3M27 53l13 3" stroke-width="1.8"/>
+        </g>
+      </svg>
     </div>
-    <div id="lgNew" hidden>
+    <img class="login-photo" alt="" hidden>
+    <div class="login-rain" aria-hidden="true"></div>
+    <div class="login-wrap">
+  <form id="loginForm">
+    <div class="login-heading"><div class="brand-logo theme-logo" aria-hidden="true"><span class="monitor-mark"></span><img alt="" hidden></div><h2 data-theme-name><span>PCWatch</span> <span>電腦管理系統</span></h2></div>
+    <div id="lgIn" class="login-in">
+      <label><span class="lb">帳號</span><input class="lgph" placeholder="帳號" type="text" id="lgUser" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <label><span class="lb">密碼</span><input class="lgph" placeholder="密碼" type="password" id="pw" autocomplete="current-password"></label>
+      <label id="lgCodeBox" class="login-code" hidden>手機驗證碼<input type="text" id="lgCode" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位數字，或一組備用碼"></label>
+      <div class="muted login-hint" id="lgHint" hidden>原本就在用的人，帳號請填 <b>admin</b>，密碼不變。</div>
+    </div>
+    <div id="lgNew" class="login-new" hidden>
       <div class="muted">第一次登入，請把臨時密碼改成自己的密碼（至少 8 個字）。</div>
       <label>新密碼<input type="password" id="lgN1" autocomplete="new-password"></label>
       <label>再輸入一次<input type="password" id="lgN2" autocomplete="new-password"></label>
@@ -358,11 +621,13 @@ dl{grid-template-columns:92px 1fr}
     <button class="pri" type="submit" id="lgGo">登入</button>
     <div class="slogan"><span>Matt@IT診療室</span></div>
   </form>
+    </div>
+  </div>
 </div>
 
 <div class="layout">
 <aside class="sidebar">
-  <div class="brand"><div class="brand-logo">P</div><div><div class="brand-name">PCWatch</div><div class="brand-ver" id="hver"></div></div></div>
+  <div class="brand"><div class="brand-logo theme-logo" aria-hidden="true"><span class="monitor-mark"></span><img alt="" hidden></div><div><div class="brand-name">PCWatch</div><div class="brand-ver" id="hver"></div></div></div>
   <nav>
     <div class="grp">監控</div>
     <button data-view="pcs" class="on"><span class="ni">🖥️</span>電腦</button>
@@ -381,6 +646,7 @@ dl{grid-template-columns:92px 1fr}
     <button data-view="audit" class="adm"><span class="ni">📝</span>操作紀錄</button>
     <button data-view="stats" class="adm"><span class="ni">📊</span>統計紀錄</button>
     <button data-view="host" class="adm"><span class="ni">🗄️</span>伺服器</button>
+    <button data-view="appearance" class="adm"><span class="ni">🎨</span>外觀</button>
     <button data-view="backup" class="adm"><span class="ni">💾</span>備份</button>
     <button data-view="debug" class="adm"><span class="ni">🩹</span>除錯</button>
     <button data-view="setup" class="adm"><span class="ni">⬇️</span>安裝說明</button>
@@ -655,6 +921,42 @@ dl{grid-template-columns:92px 1fr}
     <div class="panel" id="acEdit" hidden></div>
     <div class="panel" id="acList"></div>
   </section>
+  <section id="v-appearance" hidden>
+    <div class="topbar"><div><h1>外觀</h1></div></div>
+    <div class="panel">
+      <form id="apForm" class="acform">
+        <label>登入畫面
+          <select name="layout"><option value="split">左右分開（開發小組）</option><option value="center">乾淨置中（復古終端機）</option><option value="wall">深色電腦牆（綠色數字雨）</option></select>
+        </label>
+        <label>主色
+          <select name="color"><option value="purple">紫</option><option value="blue">藍</option><option value="green">綠</option><option value="orange">橘</option><option value="red">紅</option><option value="gray">灰</option></select>
+        </label>
+        <label>系統名稱<input name="name" type="text" maxlength="80" required></label>
+        <div class="ap-image">
+          <label>登入背景圖<input name="background" type="file" accept="image/png,image/jpeg,image/webp"></label>
+          <img data-image="background" alt="背景縮圖" hidden>
+          <button type="button" data-remove="background">移除背景圖</button>
+        </div>
+        <div class="ap-image">
+          <label>Logo<input name="logo" type="file" accept="image/png,image/jpeg,image/webp"></label>
+          <img data-image="logo" alt="Logo 縮圖" hidden>
+          <button type="button" data-remove="logo">移除 Logo</button>
+        </div>
+        <div class="muted">每張圖片最多 5 MB，不用登入就看得到，請不要放有學生臉孔或內部資料的照片。放了背景圖，就不會顯示原本的插畫或動畫。儲存後會套用到所有人。</div>
+        <div class="ap-actions">
+          <button type="button" id="apShow">預覽登入畫面</button>
+          <button type="button" id="apReset">還原成原本的樣子</button>
+          <button class="pri">儲存</button>
+        </div>
+        <div id="apMsg" role="status" aria-live="polite"></div>
+      </form>
+    </div>
+    <dialog id="apPreview" aria-label="登入畫面預覽">
+      <form method="dialog"><strong>登入畫面預覽</strong><button>關閉</button></form>
+      <div id="apMock" inert></div>
+    </dialog>
+  </section>
+
   <section id="v-audit" hidden>
     <div class="toolbar"><select id="auU" aria-label="帳號"><option value="">所有人</option></select><label>從 <input type="date" id="auFrom"></label><label>到 <input type="date" id="auTo"></label><input type="search" id="auQ" placeholder="搜尋電腦、動作或內容"><button id="auCsv">匯出 CSV</button></div>
     <div class="panel"><div id="auList" class="mtbl"></div><p class="muted" id="auNote" style="margin-bottom:0"></p></div>
@@ -837,14 +1139,14 @@ let ME = null, lgTmp = '';
 const lgSaved = () => { try { return localStorage.getItem('pcwUser') || ''; } catch { return ''; } };
 function showLogin() {
   if (!$('#login').hidden && !$('#lgIn').hidden) return;
-  ME = null; lgTmp = ''; $('#lgIn').hidden = false; $('#lgNew').hidden = $('#lgCodeBox').hidden = true; $('#lgGo').textContent = '登入'; $('#pw').value = $('#lgCode').value = '';
-  $('#lgUser').value = lgSaved(); $('#lgHint').hidden = !!lgSaved(); $('#login').hidden = false; (lgSaved() ? $('#pw') : $('#lgUser')).focus();
+  ME = null; lgTmp = ''; $('#lgIn').hidden = false; $('#lgNew').hidden = $('#lgCodeBox').hidden = true; $('#lgGo').classList.remove('long'); $('#lgGo').textContent = '登入'; $('#pw').value = $('#lgCode').value = '';
+  $('#lgUser').value = lgSaved(); $('#lgHint').hidden = !!lgSaved(); $('#login').hidden = false; apTerm(); (lgSaved() ? $('#pw') : $('#lgUser')).focus();
 }
 // 換人登入時，把上一個人留在畫面上的東西清掉
 async function enter() {
   const was = ME; ME = await api('/api/me');
   if (ME.must) {
-    $('#login').hidden = false; $('#lgIn').hidden = true; $('#lgNew').hidden = false; $('#lgGo').textContent = '改密碼並進入'; $('#lgN1').value = $('#lgN2').value = ''; $('#lgN1').focus(); return;
+    $('#login').hidden = false; $('#lgIn').hidden = true; $('#lgNew').hidden = false; apTerm(); $('#lgGo').classList.add('long'); $('#lgGo').textContent = '改密碼並進入'; $('#lgN1').value = $('#lgN2').value = ''; $('#lgN1').focus(); return;
   }
   $('#login').hidden = true; document.body.classList.toggle('teacher', ME.role !== 'admin');
   $('#clsTarget').placeholder = ME.role === 'admin' ? '網址，或軟體名稱、路徑，例：winword' : '網址，例：https://www.edu.tw';
@@ -876,7 +1178,7 @@ let view = 'pcs';
 $$('nav button').forEach((b) => (b.onclick = () => {
   view = b.dataset.view;
   $$('nav button').forEach((x) => x.classList.toggle('on', x === b));
-  for (const v of ['pcs', 'topo', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'mine', 'acct', 'audit', 'host', 'backup', 'debug', 'setup']) $('#v-' + v).hidden = v !== view;
+  for (const v of ['pcs', 'topo', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'mine', 'acct', 'audit', 'host', 'appearance', 'backup', 'debug', 'setup']) $('#v-' + v).hidden = v !== view;
   if (view === 'alerts') loadAlerts();
   if (view === 'bl') loadBl();
   if (view === 'setup') loadSetup();
@@ -889,6 +1191,7 @@ $$('nav button').forEach((b) => (b.onclick = () => {
   if (view === 'host') loadHost();
   if (view === 'mine') loadMine();
   if (view === 'acct') { $('#acEdit').hidden = true; loadAcct(); }
+  if (view === 'appearance') loadAppearance();
   if (view === 'audit') loadAudit();
   if (view === 'backup') { loadBackup(); loadNotify(); }
   if (view === 'debug') loadDebug();
@@ -2288,7 +2591,7 @@ async function loadSetup() {
       <div id="updMsg" class="muted" style="margin-top:6px"></div>
       <div id="updProg" style="display:none;margin-top:8px">
         <div style="height:10px;border-radius:6px;background:rgba(0,0,0,.08);overflow:hidden">
-          <div id="updBar" style="height:100%;width:0%;border-radius:6px;background:linear-gradient(90deg,#6067ee,#4f46e5);transition:width .4s"></div>
+          <div id="updBar" style="height:100%;width:0%;border-radius:6px;background:linear-gradient(90deg,var(--brand-light),var(--brand-dark));transition:width .4s"></div>
         </div>
         <div id="updProgMsg" class="muted" style="margin-top:4px"></div>
       </div>
@@ -2370,7 +2673,7 @@ async function loadSetup() {
     const box = $('#updProg'), bar = $('#updBar'), pm = $('#updProgMsg');
     if (!box) return;
     box.style.display = 'block';
-    bar.style.background = 'linear-gradient(90deg,#6067ee,#4f46e5)';
+    bar.style.background = 'linear-gradient(90deg,var(--brand-light),var(--brand-dark))';
     pm.textContent = (label || '更新') + '程式啟動中…';
     const t0 = Date.now(); let sawDown = false, cur = 4, ceil = 8, finished = false;
     const CEIL = { start: 8, download: 34, extract: 54, backup: 68, apply: 86, restart: 96 };
@@ -2560,8 +2863,188 @@ for (const id of ['#auU', '#auFrom', '#auTo']) $(id).onchange = () => loadAudit(
 $('#auQ').oninput = () => { clearTimeout(loadAudit.t); loadAudit.t = setTimeout(() => loadAudit().catch((e) => toast(e.message)), 300); };
 $('#auCsv').onclick = () => { location.href = '/api/audit.csv?' + auQs(); };
 
+// ---------- 外觀 ----------
+const apDefaults = { layout: 'split', color: 'purple', name: 'PCWatch 電腦管理系統', logo: '', background: '' };
+const apForm = $('#apForm');
+const apImageKeys = ['background', 'logo'];
+let apSaved = apDefaults;
+let apFiles = {};
+
+function apImage(img, url) {
+  img.onerror = () => { img.hidden = true; apTerm(); };   // 圖壞掉就換回插畫
+  img.hidden = !url;
+  if (url) img.src = url;
+  else img.removeAttribute('src');
+}
+
+function apRain(screen) {
+  const rain = screen.querySelector('.login-rain');
+  if (rain.childElementCount) return;
+  const glyphs = '0123456789ABCDEFｱｲｳｴｵｶｷｸｹｺﾅﾆﾇﾈﾉﾏﾐﾑﾒﾓ';
+  const streams = document.createDocumentFragment();
+  for (let column = 0; column < 43; column++) {
+    const stream = document.createElement('span');
+    const length = 8 + (column * 7) % 16;
+    const duration = 7 + (column * 13) % 11;
+    const position = (column * 37 % 100) / 100;
+    stream.textContent = Array.from({ length }, () => glyphs[Math.floor(Math.random() * glyphs.length)]).join('\n');
+    stream.style.setProperty('--rain-duration', duration + 's');
+    stream.style.setProperty('--rain-delay', -duration * position + 's');
+    stream.style.setProperty('--rain-static', Math.round((position - .46) * 335) + 'px');
+    streams.append(stream);
+  }
+  rain.append(streams);
+}
+
+// 復古終端機：指令逐字打出、數字慢慢跳。內容全部寫死；畫面看不到時自動停，減少動態效果時只畫一次
+const apCode = ["import { connect } from './lab'", "import { renderScreen } from './ui'", '', 'const classroom = await connect()', 'const devices = classroom.devices', '', 'devices.forEach(device => {', '   renderScreen(device)', '})'];
+const apStill = matchMedia('(prefers-reduced-motion: reduce)');
+let apTick = 0, apTimer = 0;
+function apTermDraw() {
+  const cmd = 'sync_devices --room 301', n = apStill.matches ? cmd.length : apTick % 42, k = apStill.matches ? 0 : Math.floor(apTick / 6);
+  let seen = false;
+  for (const t of document.querySelectorAll('.login-term')) {
+    if (!t.getClientRects().length) continue;
+    seen = true;
+    const code = t.querySelector('.term-code');
+    if (!code.firstChild) code.innerHTML = apCode.map((s, i) => `<span class="${i < 3 ? 'term-more' : ''}"><span class="term-n">${String(i + 1).padStart(2, '0')}   </span>${s.replace(/\b(const|await|import|from)\b/g, '<b>$1</b>')}\n</span>`).join('') + '\n&gt; <span class="term-cmd"></span><span class="cur"></span>';
+    code.querySelector('.term-cmd').textContent = cmd.slice(0, n);
+    t.querySelector('.term-log').textContent = Array.from({ length: 18 }, (_, i) => `08:42:${String((i + k) % 60).padStart(2, '0')}   C${301 + i}   ${((173 + i * 71 + k) % 256).toString(2).padStart(8, '0')}   online`).join('\n');
+  }
+  apTick++;
+  if (!seen || apStill.matches) { clearInterval(apTimer); apTimer = 0; }
+}
+function apTerm() { if (!apTimer) apTimer = setInterval(apTermDraw, 180); requestAnimationFrame(apTermDraw); }
+
+function apScreen(screen, a) {
+  screen.dataset.layout = a.layout;
+  if (a.layout === 'wall') apRain(screen); else apTerm();
+  screen.querySelectorAll('[data-theme-name]').forEach((el) => {
+    if (a.name === apDefaults.name) {
+      const brand = document.createElement('span'), subtitle = document.createElement('span');
+      brand.textContent = 'PCWatch';
+      subtitle.textContent = '電腦管理系統';
+      el.replaceChildren(brand, ' ', subtitle);
+    } else {
+      el.textContent = a.name;
+    }
+  });
+  screen.querySelectorAll('.theme-logo img').forEach((img) => apImage(img, a.logo));
+  screen.querySelectorAll('.login-photo').forEach((img) => apImage(img, a.background));
+}
+
+function apApply(a) {
+  document.documentElement.dataset.color = a.color;
+  document.title = a.name;
+  $('.brand-name').textContent = a.name === apDefaults.name ? 'PCWatch' : a.name;
+  apImage($('.brand .theme-logo img'), a.logo);
+  apScreen($('#loginScreen'), a);
+}
+
+function apRead() {
+  const draft = apForm.elements;
+  const a = { layout: draft.layout.value, color: draft.color.value, name: draft.name.value.trim() || apDefaults.name };
+  for (const key of apImageKeys) a[key] = key in apFiles ? apFiles[key]?.url || '' : apSaved[key];
+  return a;
+}
+
+function apUpdateDraft() {
+  const a = apRead();
+  $('#v-appearance').dataset.color = a.color;
+  for (const key of apImageKeys) {
+    apImage(apForm.querySelector(`[data-image=${key}]`), a[key]);
+    apForm.querySelector(`[data-remove=${key}]`).disabled = !a[key];
+  }
+}
+
+function apSetFile(key, file) {
+  if (apFiles[key]?.url) URL.revokeObjectURL(apFiles[key].url);
+  apFiles[key] = file ? { file, url: URL.createObjectURL(file) } : null;
+  apUpdateDraft();
+}
+
+function apFill(a) {
+  for (const key of apImageKeys) if (apFiles[key]?.url) URL.revokeObjectURL(apFiles[key].url);
+  apFiles = {};
+  apSaved = a;
+  apForm.reset();
+  for (const key of ['name', 'layout', 'color']) apForm.elements[key].value = a[key];
+  apApply(a);
+  apUpdateDraft();
+}
+
+async function loadAppearance() {
+  try { apFill(await api('/api/appearance')); $('#apMsg').textContent = ''; }
+  catch (e) { $('#apMsg').textContent = e.message; }
+}
+
+for (const key of apImageKeys) {
+  const input = apForm.elements[key];
+  input.onchange = () => {
+    const file = input.files[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      input.value = '';
+      $('#apMsg').textContent = '每張圖片最多 5 MB';
+      return;
+    }
+    $('#apMsg').textContent = '';
+    apSetFile(key, file);
+  };
+  apForm.querySelector(`[data-remove=${key}]`).onclick = () => { input.value = ''; apSetFile(key, null); };
+}
+apForm.elements.color.onchange = apUpdateDraft;
+
+$('#apShow').onclick = () => {
+  const screen = $('#loginScreen').cloneNode(true), draft = apRead();
+  screen.removeAttribute('id');
+  screen.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  screen.querySelectorAll('input').forEach((el) => { el.value = ''; });
+  screen.querySelector('.login-in').hidden = false;
+  screen.querySelector('.login-new').hidden = true;
+  screen.querySelector('.login-hint').hidden = false;
+  screen.querySelector('.login-code').hidden = true;
+  screen.querySelector('.err').textContent = '';
+  screen.querySelector('button').textContent = '登入'; screen.querySelector('button').classList.remove('long');
+  screen.dataset.color = draft.color;
+  apScreen(screen, draft);
+  $('#apMock').replaceChildren(screen);
+  $('#apPreview').showModal(); apTerm();
+};
+$('#apPreview').onclose = () => $('#apMock').replaceChildren();
+
+const apEncode = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result.split(',')[1]);
+  reader.onerror = reject;
+  reader.readAsDataURL(file);
+});
+
+async function apSave(reset) {
+  const fields = [...apForm.elements];
+  const disabled = fields.map((el) => el.disabled);
+  fields.forEach((el) => { el.disabled = true; });
+  $('#apMsg').textContent = '儲存中…';
+  let saved;
+  try {
+    const { name, layout, color } = apRead();
+    const b = reset ? { reset: true } : { name, layout, color };
+    if (!reset) for (const key of Object.keys(apFiles)) b[key] = apFiles[key] ? await apEncode(apFiles[key].file) : null;
+    saved = await api('/api/appearance', b);
+    $('#apMsg').textContent = reset ? '已還原預設外觀' : '已儲存外觀';
+  } catch (e) {
+    $('#apMsg').textContent = e.message || '無法讀取圖片';
+  } finally {
+    fields.forEach((el, i) => { el.disabled = disabled[i]; });
+    if (saved) apFill(saved);
+  }
+}
+apForm.onsubmit = (event) => { event.preventDefault(); apSave(false); };
+$('#apReset').onclick = () => { if (confirm('要還原預設版面、主色、名稱與圖片嗎？')) apSave(true); };
+
 // ---------- 定時更新 ----------
 setInterval(() => { if (!$('#login').hidden || !ME) return; refresh(); if (cur) loadDrawer(); }, 2000);
+api('/api/appearance').then(apApply).catch(() => {});
 enter().catch(() => {});
 </script>
 </body>

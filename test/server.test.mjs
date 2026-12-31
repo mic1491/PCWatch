@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { createRequire } from 'node:module'; import { spawnSync } from 'node:child_process';
-import { startServer, sleep, tmp, copyServer, ROOT, http } from './lib.mjs';
+import { startServer, sleep, tmp, copyServer, ROOT, http, PW } from './lib.mjs';
 const require = createRequire(import.meta.url);
 const VER = fs.readFileSync(path.join(ROOT, 'server/agent-dist/version.txt'), 'utf8').split(/\r?\n/)[0].trim();
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -200,9 +200,10 @@ test('帳號：老師只能碰自己教室，其他一律擋', async () => {
   await S.api('/api/meta', { id: 'a1', group: '乙班' }); assert.equal((await T.call('/api/class/retry', { jid: job.j.jid })).st, 403, '電腦換教室後不能再重送'); assert.equal((await T.call('/api/state')).j.machines.length, 1); await S.api('/api/meta', { id: 'a1', group: '甲班' });
   // 程式裡出現過的每個網址，用老師身分各打一次
   const all = new Set(); for (const f of fs.readdirSync(path.join(ROOT, 'server')).filter((n) => n.endsWith('.js'))) for (const m of fs.readFileSync(path.join(ROOT, 'server', f), 'utf8').matchAll(/['"`](\/api\/[a-z0-9/._-]+)['"`]/g)) all.add(m[1].replace(/\/$/, '')); assert.ok(all.size > 90, '有抓到網址清單 ' + all.size);
-  const openGet = new Set(['/api/state', '/api/alerts', '/api/class', '/api/me', '/api/health', '/api/local/status', '/api/logout']), openPost = new Set(['/api/alerts', '/api/login', '/api/logout', '/api/health', '/api/local/status', '/api/me/logout-others', '/api/password']);
+  const publicAppearance = ['/api/appearance', '/api/appearance/background', '/api/appearance/logo'];
+  const openGet = new Set([...publicAppearance, '/api/state', '/api/alerts', '/api/class', '/api/me', '/api/health', '/api/local/status', '/api/logout']), openPost = new Set(['/api/alerts', '/api/login', '/api/logout', '/api/health', '/api/local/status', '/api/me/logout-others', '/api/password']);
   for (const p of all) { if (p.startsWith('/api/agent/')) { assert.ok([401, 403, 404].includes((await T.call(p)).st), p); continue; } if (!openGet.has(p)) assert.ok([403, 404].includes((await T.call(p)).st), 'GET ' + p); if (!openPost.has(p)) assert.ok([403, 404].includes((await T.call(p, {})).st), 'POST ' + p); }
-  for (const p of all) if (!p.startsWith('/api/agent/') && !['/api/health', '/api/local/status', '/api/login', '/api/logout'].includes(p)) assert.equal((await fetch(S.base + p)).status, 401, '沒登入 ' + p);
+  for (const p of all) if (!p.startsWith('/api/agent/') && ![...publicAppearance, '/api/health', '/api/local/status', '/api/login', '/api/logout'].includes(p)) assert.equal((await fetch(S.base + p)).status, 401, '沒登入 ' + p);
   assert.equal((await S.api('/api/state')).machines.length, 4, '什麼都沒被刪掉');
   // 遠端控制：老師不行
   const ws = (ck) => new Promise((ok) => { http.get(S.base + '/api/vnc?id=a1', { headers: { cookie: ck, Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version': '13' } }, (r) => { ok(r.statusCode); r.resume(); }).on('upgrade', (r, s) => { ok(r.statusCode); s.destroy(); }).on('error', () => ok(0)); });
@@ -229,4 +230,76 @@ test('操作紀錄：放進備份、還原不會洗掉、一年後才刪、試�
   const N = await startServer({ dir: S.dir, port: S.port }); assert.ok(audits(N).includes('改程式黑名單'), '還原之後新的紀錄還在'); assert.ok(audits(N).startsWith(before.slice(0, 200))); await N.stop();
   const D = tmp('au'), old = new Date(Date.now() - 420 * 86400000), nm = (d) => `audit-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}.log`; fs.writeFileSync(path.join(D, nm(old)), '{}\n'); const half = new Date(Date.now() - 200 * 86400000); fs.writeFileSync(path.join(D, nm(half)), JSON.stringify({ at: +half, u: 'x', act: '鎖定', pcs: ['=1+1'], ok: true }) + '\n壞掉的一行\n');
   const Q = require(path.join(ROOT, 'server/audit.js'))({ DATA: D, state: { machines: {}, packages: {}, classFiles: {} }, str: (v, n = 200) => String(v ?? '').slice(0, n), cmdNames: {}, opNames: {} }); Q.add({ u: 'y', act: '登入', pcs: [], ok: true }); assert.ok(!fs.existsSync(path.join(D, nm(old)))); const l = Q.query(new URLSearchParams(), 100); assert.deepEqual(l.map((r) => r.u), ['y', 'x']); assert.match(Q.csv(l), /"'=1\+1"/);
+});
+
+test('外觀：公開讀取、舊帳號與管理員權限', async () => {
+  const S = await startServer({ login: false });
+  const guest = client(S);
+  const defaults = { layout: 'split', color: 'purple', name: 'PCWatch 電腦管理系統', background: '', logo: '' };
+  assert.deepEqual((await guest.call('/api/appearance')).j, defaults);
+  assert.equal((await guest.call('/api/appearance/logo')).st, 404);
+  assert.equal((await guest.call('/api/appearance', { reset: true })).st, 401);
+  await S.api('/api/login', { user: 'admin', password: PW });
+  const { T, password } = await teacher(S);
+  assert.equal((await T.call('/api/appearance', defaults)).st, 403);
+  await T.call('/api/password', { old: password, new: 'Teach-only-1' });
+  assert.equal((await T.call('/api/appearance', { ...defaults, logo: 'upload' })).st, 403);
+  assert.equal((await T.call('/api/appearance', { reset: true })).st, 403);
+  assert.deepEqual((await T.call('/api/appearance')).j, defaults);
+  await S.stop();
+});
+
+test('外觀：檢查圖片與欄位，重開及還原備份後保留', async () => {
+  let S = await startServer();
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ1sAAAAASUVORK5CYII=', 'base64');
+  const data = { layout: 'wall', color: 'green', name: '<b>示範系統</b>' };
+  for (const invalid of [
+    { color: 'url(example)' }, { layout: 'unknown' },
+    { logo: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64') },
+    { background: Buffer.from('不是圖片').toString('base64') },
+    { logo: image.subarray(0, 32).toString('base64') },
+  ]) await assert.rejects(S.api('/api/appearance', { ...data, ...invalid }), { status: 400 });
+  const oversized = Buffer.alloc(5 * 1024 * 1024 + 1).toString('base64');
+  await assert.rejects(S.api('/api/appearance', { ...data, logo: oversized }), { status: 413 });
+  await assert.rejects(S.api('/api/appearance', { ...data, logo: oversized, background: oversized }), { status: 413 });
+  const saved = await S.api('/api/appearance', { ...data, logo: image.toString('base64'), background: image.toString('base64') });
+  assert.deepEqual(Object.keys(saved).sort(), ['background', 'color', 'layout', 'logo', 'name']);
+  assert.equal(saved.name, data.name);
+  const checkImages = async () => {
+    for (const url of [saved.logo, saved.background]) {
+      const r = await S.raw(url);
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('content-type'), 'image/png');
+      assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+      assert.deepEqual(Buffer.from(await r.arrayBuffer()), image);
+    }
+  };
+  await checkImages();
+  await S.stop();
+  S = await startServer({ dir: S.dir, port: S.port });
+  assert.deepEqual(await S.api('/api/appearance'), saved);
+  await S.api('/api/backup/run', {});
+  const backup = (await S.api('/api/backup')).list[0].name;
+  await S.api('/api/appearance', { ...data, logo: null });
+  assert.equal((await S.raw(saved.logo)).status, 404);
+  assert.equal((await S.raw(saved.background)).status, 200);
+  await S.api('/api/appearance', { reset: true });
+  assert.equal((await S.api('/api/appearance')).layout, 'split');
+  assert.equal((await S.raw(saved.background)).status, 404);
+  await S.api('/api/backup/restore', { name: backup });
+  await S.stop();
+  S = await startServer({ dir: S.dir, port: S.port });
+  assert.deepEqual(await S.api('/api/appearance'), saved);
+  await checkImages();
+  assert.ok(!audits(S).includes(image.toString('base64')));
+  await S.stop();
+});
+
+test('外觀：登入頁的裝飾不連外、不放真實資料，登入欄位和署名都在', async () => {
+  const S = await startServer(); await S.sync('real-pc-77', { name: 'REALPC77' }); const html = await (await fetch(S.base + '/')).text(), login = html.slice(html.indexOf('<div id="login"'), html.indexOf('<div class="layout">'));
+  for (const id of ['loginForm', 'lgIn', 'lgUser', 'pw', 'lgCodeBox', 'lgCode', 'lgHint', 'lgNew', 'lgN1', 'lgN2', 'loginErr', 'lgGo']) assert.equal(login.split(`id="${id}"`).length, 2, id);
+  assert.match(login, /Matt@IT診療室/); assert.doesNotMatch(login, /https?:|<script|<image|REALPC77/); assert.doesNotMatch(html, /url\(["']?(https?:)?\/\//); for (const l of ['split', 'center', 'wall']) assert.ok(html.includes(`<option value="${l}">`));
+  // 舊設定或被改壞的設定：用回原本的樣子，不能卡住登入
+  await S.stop(); const f = path.join(S.dir, 'data/config.json'), c = JSON.parse(fs.readFileSync(f, 'utf8')); c.appearance = { layout: 'x', color: '}body{', name: 5, logo: '壞掉', background: '' }; fs.writeFileSync(f, JSON.stringify(c));
+  const N = await startServer({ dir: S.dir, port: S.port }), a = await N.api('/api/appearance'); assert.equal(a.layout, 'split'); assert.equal(a.color, 'purple'); assert.equal(a.name, 'PCWatch 電腦管理系統'); assert.equal((await N.raw('/api/appearance/logo')).status, 404); assert.equal((await N.api('/api/me')).u, 'admin'); await N.stop();
 });
