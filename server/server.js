@@ -1,7 +1,7 @@
 'use strict';
 // PCWatch 伺服器：接收學生電腦回報、提供管理看板、轉送遠端指令。
 // 只用 Node.js 內建模組，不需要 npm install。
-const AUTHOR = 'Matt';
+const AUTHOR = 'Matt@IT診療室';
 const http = require('http');
 const https = require('https');
 const net = require('net');
