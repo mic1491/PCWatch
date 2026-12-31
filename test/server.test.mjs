@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { createRequire } from 'node:module'; import { spawnSync } from 'node:child_process';
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { createRequire } from 'node:module'; import { spawnSync } from 'node:child_process'; import { pathToFileURL } from 'node:url';
 import { startServer, sleep, tmp, copyServer, ROOT, http, PW } from './lib.mjs';
 const require = createRequire(import.meta.url);
 const VER = fs.readFileSync(path.join(ROOT, 'server/agent-dist/version.txt'), 'utf8').split(/\r?\n/)[0].trim();
@@ -305,7 +305,7 @@ test('外觀：登入頁的裝飾不連外、不放真實資料，登入欄位�
 });
 
 test('外觀：終端機的程式真的能跑、不碰網路和帳號，動畫檔由自己的伺服器提供', async () => {
-  const { run, programs } = await import(path.join(ROOT, 'server/public/login-term.js')); assert.ok(programs.length >= 5);
+  const { run, programs } = await import(pathToFileURL(path.join(ROOT, 'server/public/login-term.js')).href); assert.ok(programs.length >= 5);
   for (const p of programs) { const out = run(p); assert.ok(out.length >= 3 && out.length < 60, p); assert.doesNotMatch(p, /fetch|document|window|cookie|localStorage|import|api/); assert.ok(p.split('\n').length <= 9, '最多 9 行，不然會超出畫面'); }
   assert.ok(programs.some((p) => run(p).includes('29 31 37 41 43 47'))); assert.ok(programs.some((p) => run(p).at(-1) === '1 2 3 4 5'));
   const S = await startServer({ login: false }); for (const f of ['/login-term.js', '/three.js']) { const r = await fetch(S.base + f); assert.equal(r.status, 200, f); assert.match(r.headers.get('content-type'), /javascript/); assert.ok((await r.text()).length > 1000); }
