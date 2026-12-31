@@ -33,6 +33,12 @@ try {
   const trayAct = () => ps("(Get-ScheduledTask 'PCWatch Tray').Actions[0] | ForEach-Object { \"$($_.Execute) $($_.Arguments)\" }").o.trim();
   ok('新安裝的托盤用 conhost 開', /conhost\.exe --headless powershell\.exe/.test(trayAct()), trayAct());
   const al = await until(30, () => fs.readdirSync('C:\\ProgramData\\PCWatchTray\\inbox').find((x) => x.startsWith('alive-'))); console.log(`::notice title=托盤::${al ? '有在執行' : '這台測試機沒有人登入，托盤沒有開'}`);
+  if (al) {   // 選單文字：把托盤的選單部分拿出來建一次，看文字、顏色和提示長度
+    const sj = JSON.parse(fs.readFileSync('C:\\ProgramData\\PCWatchTray\\status.json', 'utf8').replace(/^\ufeff/, '')); ok('托盤讀得到版本號', sj.ver === VER, JSON.stringify(sj));
+    const src = fs.readFileSync('C:\\ProgramData\\PCWatchTray\\tray.ps1', 'utf8').replace(/^\ufeff/, ''), cut = src.replace('$timer.Start()', '').replace("'Local\\PCWatchTray'", "'Local\\PCWatchTrayTest'").replace('[System.Windows.Forms.Application]::Run()', "'OUT|' + $ni.Text.Length + '|' + ($ni.Text -replace \"`n\", '/') + '|' + (@($menu.Items | ForEach-Object { \"$($_.Text):$($_.Enabled)\" }) -join '/')");
+    fs.writeFileSync('C:\\ProgramData\\PCWatchTray\\t2.ps1', '\ufeff' + cut); const tr = ps("& 'C:\\ProgramData\\PCWatchTray\\t2.ps1'").o; fs.unlinkSync('C:\\ProgramData\\PCWatchTray\\t2.ps1');
+    ok('選單清楚寫出管理單位、狀態和版本', new RegExp('OUT\\|\\d\\d\\|.*IT 部門管理.*PCWatch ' + VER.replace(/\./g, '\\.') + '.*版本：' + VER.replace(/\./g, '\\.') + ':True').test(tr.replace(/\r?\n/g, ' ')), tr); console.log(`::notice title=選單::${enc((/OUT.*/.exec(tr) || [''])[0])}`);
+  }
   // 用同一種方式開一支程式：要真的跑起來、沒有視窗、停止排程時跟著結束
   fs.writeFileSync(W + '\\h.ps1', `\ufeffwhile ($true) { Set-Content '${W}\\h.txt' ([Diagnostics.Process]::GetCurrentProcess().MainWindowHandle.ToString() + ' ' + $PID); Start-Sleep 1 }`);
   ps(`Register-ScheduledTask -TaskName 'pcwh' -Action (New-ScheduledTaskAction -Execute "$env:SystemRoot\\System32\\conhost.exe" -Argument '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${W}\\h.ps1"') -Principal (New-ScheduledTaskPrincipal -UserId SYSTEM) -Force | Out-Null; Start-ScheduledTask pcwh`);

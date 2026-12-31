@@ -81,22 +81,23 @@ $IconOff = New-StatusIcon ([System.Drawing.Color]::FromArgb(255, 150, 156, 168))
 
 $ni = New-Object System.Windows.Forms.NotifyIcon
 $ni.Icon = $IconOff
-$ni.Text = '這台電腦由資訊組管理'
+$Owner1 = '這台電腦由 IT 部門管理'
+$ni.Text = $Owner1
 $ni.Visible = $true
 
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
-$miTitle = New-Object System.Windows.Forms.ToolStripMenuItem '這台電腦由資訊組管理'
-$miTitle.Enabled = $false
+# 這幾行只是給人看的。不要設成停用，停用會變成灰色，看不清楚
+$miTitle = New-Object System.Windows.Forms.ToolStripMenuItem $Owner1
+$miTitle.Font = New-Object System.Drawing.Font $menu.Font, ([System.Drawing.FontStyle]::Bold)
 $miStatus = New-Object System.Windows.Forms.ToolStripMenuItem '狀態：檢查中…'
-$miStatus.Enabled = $false
-$pcwVer = '—'
-try { $vf = Join-Path $env:ProgramData 'PCWatch\version.txt'; if (Test-Path $vf) { $pcwVer = ((Get-Content $vf -TotalCount 1) -join '').Trim() } } catch {}
-$miVer = New-Object System.Windows.Forms.ToolStripMenuItem "PCWatch v$pcwVer · 開發者 Matt"
-$miVer.Enabled = $false
+# 版本由電腦端寫在 status.json：學生讀不到 ProgramData\PCWatch 裡的 version.txt
+$miVer = New-Object System.Windows.Forms.ToolStripMenuItem 'PCWatch 版本：讀取中…'
+$miDev = New-Object System.Windows.Forms.ToolStripMenuItem '開發者：Matt'
 $miHelp = New-Object System.Windows.Forms.ToolStripMenuItem '請求協助…'
 [void]$menu.Items.Add($miTitle)
 [void]$menu.Items.Add($miStatus)
 [void]$menu.Items.Add($miVer)
+[void]$menu.Items.Add($miDev)
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 [void]$menu.Items.Add($miHelp)
 $ni.ContextMenuStrip = $menu
@@ -212,10 +213,12 @@ function Update-Tray {
     $connected = $false
     try {
         $s = Get-Content $StatusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($s.ver) { $miVer.Text = "PCWatch 版本：$($s.ver)"; $script:ver = [string]$s.ver }
         if ($s.connected -and ((Get-Date) - [datetime]$s.at).TotalSeconds -lt 40) { $connected = $true }
     } catch {}
     if ($connected) { $ni.Icon = $IconOk; $miStatus.Text = '狀態：已連線' }
     else { $ni.Icon = $IconOff; $miStatus.Text = '狀態：未連線' }
+    $ni.Text = "$Owner1`n$($miStatus.Text)$(if ($script:ver) { "`nPCWatch $($script:ver)" })"   # 滑鼠移上去看到的，最多 63 個字
 
     # 管理員訊息
     if ($script:busy) { return }

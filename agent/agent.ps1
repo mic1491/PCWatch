@@ -583,7 +583,7 @@ function Write-TrayStatus([bool]$connected) {
     if (-not (Test-Path $TrayDir)) { return }
     if ($connected -eq $script:trayState -and ((Get-Date) - $script:trayWriteAt).TotalSeconds -lt 15) { return }
     try {
-        @{ connected = $connected; at = (Get-Date).ToString('s') } | ConvertTo-Json -Compress |
+        @{ connected = $connected; at = (Get-Date).ToString('s'); ver = $AgentVer } | ConvertTo-Json -Compress |
             Set-Content -Path (Join-Path $TrayDir 'status.json') -Encoding UTF8
         $script:trayState = $connected; $script:trayWriteAt = Get-Date
         # 清掉 2 分鐘前的舊訊息

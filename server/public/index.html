@@ -1116,7 +1116,7 @@ document.addEventListener('click', async (e) => {
   } catch (err) { toast('失敗：' + err.message); }
 });
 function renderInfo(d, s, m, inv, st) {
-  if (document.activeElement && document.activeElement.closest('#t-info')) return; // 正在編輯就不重畫
+  if (document.activeElement && document.activeElement.closest('#t-info') && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return; // 正在編輯就不重畫
   const act = d.live.act;
   const disks = (inv.disks || []).map((x) => {
     const h = (inv.health || []).find((y) => true);
