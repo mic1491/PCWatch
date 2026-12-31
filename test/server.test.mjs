@@ -235,7 +235,7 @@ test('操作紀錄：放進備份、還原不會洗掉、一年後才刪、試�
 test('外觀：公開讀取、舊帳號與管理員權限', async () => {
   const S = await startServer({ login: false });
   const guest = client(S);
-  const defaults = { layout: 'split', color: 'purple', name: 'PCWatch 電腦管理系統', background: '', logo: '' };
+  const defaults = { layout: 'split', color: 'purple', board: 'white', name: 'PCWatch 電腦管理系統', background: '', logo: '' };
   assert.deepEqual((await guest.call('/api/appearance')).j, defaults);
   assert.equal((await guest.call('/api/appearance/logo')).st, 404);
   assert.equal((await guest.call('/api/appearance', { reset: true })).st, 401);
@@ -252,9 +252,9 @@ test('外觀：公開讀取、舊帳號與管理員權限', async () => {
 test('外觀：檢查圖片與欄位，重開及還原備份後保留', async () => {
   let S = await startServer();
   const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ1sAAAAASUVORK5CYII=', 'base64');
-  const data = { layout: 'wall', color: 'green', name: '<b>示範系統</b>' };
+  const data = { layout: 'wall', color: 'green', board: 'kraft', name: '<b>示範系統</b>' };
   for (const invalid of [
-    { color: 'url(example)' }, { layout: 'unknown' },
+    { color: 'url(example)' }, { layout: 'unknown' }, { board: 'red;}' },
     { logo: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64') },
     { background: Buffer.from('不是圖片').toString('base64') },
     { logo: image.subarray(0, 32).toString('base64') },
@@ -263,7 +263,7 @@ test('外觀：檢查圖片與欄位，重開及還原備份後保留', async ()
   await assert.rejects(S.api('/api/appearance', { ...data, logo: oversized }), { status: 413 });
   await assert.rejects(S.api('/api/appearance', { ...data, logo: oversized, background: oversized }), { status: 413 });
   const saved = await S.api('/api/appearance', { ...data, logo: image.toString('base64'), background: image.toString('base64') });
-  assert.deepEqual(Object.keys(saved).sort(), ['background', 'color', 'layout', 'logo', 'name']);
+  assert.deepEqual(Object.keys(saved).sort(), ['background', 'board', 'color', 'layout', 'logo', 'name']);
   assert.equal(saved.name, data.name);
   const checkImages = async () => {
     for (const url of [saved.logo, saved.background]) {
@@ -301,7 +301,7 @@ test('外觀：登入頁的裝飾不連外、不放真實資料，登入欄位�
   assert.match(login, /Matt@IT診療室/); assert.doesNotMatch(login, /https?:|<script|<image|REALPC77/); assert.doesNotMatch(html, /url\(["']?(https?:)?\/\//); for (const l of ['split', 'center', 'wall', 'school']) assert.ok(html.includes(`<option value="${l}">`));
   // 舊設定或被改壞的設定：用回原本的樣子，不能卡住登入
   await S.stop(); const f = path.join(S.dir, 'data/config.json'), c = JSON.parse(fs.readFileSync(f, 'utf8')); c.appearance = { layout: 'x', color: '}body{', name: 5, logo: '壞掉', background: '' }; fs.writeFileSync(f, JSON.stringify(c));
-  const N = await startServer({ dir: S.dir, port: S.port }), a = await N.api('/api/appearance'); assert.equal(a.layout, 'split'); assert.equal(a.color, 'purple'); assert.equal(a.name, 'PCWatch 電腦管理系統'); assert.equal((await N.raw('/api/appearance/logo')).status, 404); assert.equal((await N.api('/api/me')).u, 'admin'); await N.stop();
+  const N = await startServer({ dir: S.dir, port: S.port }), a = await N.api('/api/appearance'); assert.equal(a.layout, 'split'); assert.equal(a.color, 'purple'); assert.equal(a.board, 'white'); assert.equal(a.name, 'PCWatch 電腦管理系統'); assert.equal((await N.raw('/api/appearance/logo')).status, 404); assert.equal((await N.api('/api/me')).u, 'admin'); await N.stop();
 });
 
 test('外觀：終端機的程式真的能跑、不碰網路和帳號，動畫檔由自己的伺服器提供', async () => {

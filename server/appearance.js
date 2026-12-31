@@ -6,7 +6,8 @@ const MAX_BASE64 = Math.ceil(MAX_IMAGE / 3) * 4;
 const MAX_BODY = 2 * MAX_BASE64 + 4096;
 const layouts = ['split', 'center', 'wall', 'school'];
 const colors = ['purple', 'blue', 'green', 'orange', 'red', 'gray'];
-const defaults = { layout: 'split', color: 'purple', name: 'PCWatch 電腦管理系統' };
+const boards = ['white', 'cream', 'blue', 'kraft', 'plain'];   // 看板背景：四種筆記本和素面
+const defaults = { layout: 'split', color: 'purple', board: 'white', name: 'PCWatch 電腦管理系統' };
 const images = ['background', 'logo'];
 
 function imageType(b) {
@@ -72,6 +73,7 @@ module.exports = ({ config, saveConfig, send, writable }) => {
     const a = current(), out = {
       layout: layouts.includes(a.layout) ? a.layout : defaults.layout,
       color: colors.includes(a.color) ? a.color : defaults.color,
+      board: boards.includes(a.board) ? a.board : defaults.board,
       name: name(a.name) || defaults.name,
     };
     for (const key of images) out[key] = a[key] ? '/api/appearance/' + key + '?v=' + (Number(a.updated) || 0) : '';
@@ -101,10 +103,10 @@ module.exports = ({ config, saveConfig, send, writable }) => {
     if (b.reset === true) {
       delete config.appearance;
     } else {
-      if (!layouts.includes(b.layout) || !colors.includes(b.color) || !name(b.name) || b.name.trim().length > 80) {
+      if (!layouts.includes(b.layout) || !colors.includes(b.color) || (b.board !== undefined && !boards.includes(b.board)) || !name(b.name) || b.name.trim().length > 80) {
         return send(res, 400, { error: '請選擇版面、主色並輸入 1 至 80 字的名稱' });
       }
-      const next = { layout: b.layout, color: b.color, name: name(b.name), updated: Math.max(Date.now(), (Number(previous?.updated) || 0) + 1) };
+      const next = { layout: b.layout, color: b.color, board: b.board || settings().board, name: name(b.name), updated: Math.max(Date.now(), (Number(previous?.updated) || 0) + 1) };
       for (const key of images) {
         if (b[key] === undefined) next[key] = previous?.[key];
         else if (b[key] !== null) {
