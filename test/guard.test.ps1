@@ -96,9 +96,11 @@ Check '換到一半失敗：立刻放回舊版' ((T "$B/agent.ps1") -eq 'OLD' -a
 $fn = $ast.Find({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Send-Wol' }, $true); Invoke-Expression $fn.Extent.Text
 $myip = [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | ForEach-Object { $_.GetIPProperties().UnicastAddresses } | ForEach-Object { $_.Address.ToString() } | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' -and $_ -notmatch '^(127|169\.254)\.' } | Select-Object -First 1
 function Get-NetIPAddress { param($AddressFamily, $ErrorAction) [pscustomobject]@{ IPAddress = $myip; PrefixLength = 32 } }
-$rx = New-Object Net.Sockets.UdpClient (New-Object Net.IPEndPoint ([Net.IPAddress]::Parse($myip)), 9); $rx.Client.ReceiveTimeout = 3000
-$o = Send-Wol @('00-11-22-33-44-55'); $ep = New-Object Net.IPEndPoint ([Net.IPAddress]::Any), 0
-$got = ''; try { $got = [BitConverter]::ToString($rx.Receive([ref]$ep)) -replace '-', '' } catch { $got = $_.Exception.Message }; $rx.Close()
-Check '開機訊號內容正確' ($got -eq ('F' * 12) + ('001122334455' * 16))
+$rx = $null; try { $rx = New-Object Net.Sockets.UdpClient (New-Object Net.IPEndPoint ([Net.IPAddress]::Parse($myip)), 9); $rx.Client.ReceiveTimeout = 3000 } catch { '略過 - 這台不准使用 9 號埠，沒有測開機訊號' }
+if ($rx) {
+    $o = Send-Wol @('00-11-22-33-44-55'); $ep = New-Object Net.IPEndPoint ([Net.IPAddress]::Any), 0
+    $got = ''; try { $got = [BitConverter]::ToString($rx.Receive([ref]$ep)) -replace '-', '' } catch { $got = $_.Exception.Message }; $rx.Close()
+    Check '開機訊號內容正確' ($got -eq ('F' * 12) + ('001122334455' * 16))
+}
 Remove-Item $tmp -Recurse -Force
 if ($script:fail) { "失敗 $($script:fail) 項"; exit 1 }

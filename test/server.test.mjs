@@ -108,9 +108,9 @@ test('寄信通知：只寄一次、合併、一小時一封、好了再壞會�
 });
 
 test('伺服器主機狀況', async () => {
-  const S = await startServer(), now = Date.now(), H = path.join(S.dir, 'data/host.json'); await S.sync('a'); await S.stop();
+  const S = await startServer(), now = Date.now(), H = path.join(S.dir, 'data/host.json'); await S.stop();
   fs.writeFileSync(H, JSON.stringify([[now - 8 * 86400000, 1, 1, 1, 1], [now - 600000, 20, 50, 1000, 3], ['壞的'], null]));
-  const T = await startServer({ dir: S.dir, port: S.port }); await sleep(5500); const h = await T.api('/api/host');
+  const T = await startServer({ dir: S.dir, port: S.port }); await T.sync('a'); await sleep(5500); const h = await T.api('/api/host');
   assert.ok(h.live.mem > 0 && h.live.mem <= 100); assert.ok(h.live.cpu >= 0 && h.live.cpu <= 100); assert.equal(h.live.total, 1); assert.equal(h.app.ver, VER); assert.ok(h.disks.some((d) => d.home && d.size > d.free)); assert.ok(h.sizes.all > 0);
   assert.ok(h.checks.find((c) => c.name === '連線加密').st === 'warn'); assert.equal(h.hist.length, 2); assert.doesNotMatch(JSON.stringify(h), new RegExp(T.key));
   assert.equal((await T.raw('/api/host')).status, 401); await T.stop();
