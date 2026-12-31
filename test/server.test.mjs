@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { createRequire } from 'node:module'; import { spawnSync } from 'node:child_process';
-import { startServer, sleep, tmp, copyServer, ROOT } from './lib.mjs';
+import { startServer, sleep, tmp, copyServer, ROOT, http } from './lib.mjs';
 const require = createRequire(import.meta.url);
 const VER = fs.readFileSync(path.join(ROOT, 'server/agent-dist/version.txt'), 'utf8').split(/\r?\n/)[0].trim();
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -155,4 +155,78 @@ test('自動更新預設關閉，之後照管理者的選擇', async () => {
   const S = await startServer({ config: { autoUpdate: true, autoUpdateAsk: undefined } }); assert.equal((await S.api('/api/update')).autoUpdate, false);
   await S.api('/api/update/settings', { autoUpdate: true }); await S.stop();
   const T = await startServer({ dir: S.dir, port: S.port }); assert.equal((await T.api('/api/update')).autoUpdate, true); await T.stop();
+});
+
+// 每個人各自的登入，不共用 cookie
+const client = (S, ck = '') => { const C = { ck, call: async (p, b, h = {}) => { const r = await fetch(S.base + p, { method: b === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', cookie: C.ck, ...h }, body: b === undefined ? undefined : JSON.stringify(b) }); const c = r.headers.get('set-cookie'); if (c) C.ck = c.split(';')[0]; const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch {} return { st: r.status, j, t }; } }; return C; };
+const teacher = async (S, u = 'wang', groups = ['甲班']) => { const { password } = await S.api('/api/accounts/save', { u, name: '王老師', role: 'teacher', groups, isNew: true }); const T = client(S); await T.call('/api/login', { user: u, password }); return { T, password }; };
+const audits = (S) => fs.readdirSync(path.join(S.dir, 'data')).filter((n) => /^audit-/.test(n)).map((n) => fs.readFileSync(path.join(S.dir, 'data', n), 'utf8')).join('');
+
+test('帳號：升級、登入、臨時密碼、停用、刪除', async () => {
+  const S = await startServer(), CFG = path.join(S.dir, 'data/config.json'), cfg = () => JSON.parse(fs.readFileSync(CFG, 'utf8')); const { checkOld } = { checkOld: (pw) => crypto.scryptSync(pw, cfg().adminSalt, 32).toString('hex') === cfg().adminHash };
+  const A = client(S); assert.equal((await A.call('/api/login', { user: ' Admin ', password: 'Test-only-1' })).st, 200, '原本的密碼用 admin 登入'); assert.equal((await A.call('/api/me')).j.role, 'admin');
+  const { T, password } = await teacher(S); assert.equal((await T.call('/api/me')).j.must, true); assert.equal((await T.call('/api/state')).st, 403, '還沒改臨時密碼，什麼都不能用');
+  assert.equal((await T.call('/api/password', { old: password, new: '1234567' })).st, 400); assert.equal((await T.call('/api/password', { old: 'xx', new: 'Teach-only-1' })).st, 400); assert.equal((await T.call('/api/password', { old: password, new: 'Teach-only-1' })).st, 200);
+  assert.equal((await T.call('/api/state')).st, 200); const T2 = client(S); assert.equal((await T2.call('/api/login', { user: 'wang', password })).st, 401); assert.equal((await T2.call('/api/login', { user: 'wang', password: 'Teach-only-1' })).st, 200);
+  await T.call('/api/me/logout-others', {}); assert.equal((await T2.call('/api/me')).st, 401); assert.equal((await T.call('/api/me')).st, 200);
+  await S.api('/api/accounts/off', { u: 'wang', off: true }); assert.equal((await T.call('/api/me')).st, 401, '停用後馬上失效'); assert.equal((await T.call('/api/login', { user: 'wang', password: 'Teach-only-1' })).st, 401);
+  await S.api('/api/accounts/off', { u: 'wang', off: false }); await T.call('/api/login', { user: 'wang', password: 'Teach-only-1' }); const np = (await S.api('/api/accounts/reset', { u: 'wang' })).password; assert.equal((await T.call('/api/me')).st, 401); assert.equal((await T.call('/api/login', { user: 'wang', password: np })).st, 200);
+  await S.api('/api/accounts/delete', { u: 'wang' }); assert.equal((await T.call('/api/me')).st, 401);
+  for (const [p, b] of [['off', { u: 'admin', off: true }], ['delete', { u: 'admin' }], ['reset', { u: 'admin' }], ['save', { u: 'admin', role: 'teacher' }], ['save', { u: 'a b', role: 'teacher', isNew: true }], ['save', { u: 'admin', role: 'admin', isNew: true }], ['off', { u: 'nobody', off: true }]]) await assert.rejects(S.api('/api/accounts/' + p, b), undefined, p + JSON.stringify(b));
+  const o = await S.api('/api/accounts/save', { u: 'boss2', name: 'B', role: 'admin', isNew: true }); const B = client(S); await B.call('/api/login', { user: 'boss2', password: o.password }); await B.call('/api/password', { old: o.password, new: 'Boss2-only-1' }); assert.equal((await B.call('/api/accounts')).st, 200); assert.equal((await B.call('/api/accounts/save', { u: 'boss2', role: 'teacher' })).st, 400); assert.equal((await B.call('/api/accounts/reset', { u: 'admin' })).st, 400);
+  await S.api('/api/password', { old: 'Test-only-1', new: 'Changed-1234' }); assert.ok(checkOld('Changed-1234'), '退回舊版時，舊的欄位也是新密碼'); assert.doesNotMatch(JSON.stringify((await S.api('/api/accounts'))), /hash|salt/);
+  // 伺服器開著的時候用指令重設
+  spawnSync(process.execPath, ['server.js', '--set-password', 'Reset-by-cmd-1'], { cwd: S.dir }); await B.call('/api/me/logout-others', {}); await S.api('/api/update/settings', { autoUpdate: false }); assert.equal((await A.call('/api/login', { user: 'admin', password: 'Reset-by-cmd-1' })).st, 200); assert.ok(checkOld('Reset-by-cmd-1')); assert.ok(cfg().accounts.some((a) => a.u === 'boss2'));
+  await S.stop();
+});
+
+test('帳號：老師只能碰自己教室，其他一律擋', async () => {
+  const S = await startServer(); for (const id of ['a1', 'a2', 'b1', 'none']) await S.sync(id); for (const id of ['a1', 'a2']) await S.api('/api/meta', { id, group: '甲班' }); await S.api('/api/meta', { id: 'b1', group: '乙班' });
+  for (const id of ['a1', 'b1']) await S.sync(id, { helps: [{ user: 'stu', text: '幫忙' + id }] });
+  const { T, password } = await teacher(S); await T.call('/api/password', { old: password, new: 'Teach-only-1' });
+  const st = (await T.call('/api/state')).j; assert.deepEqual(st.machines.map((m) => m.id).sort(), ['a1', 'a2']); assert.equal(st.warn.length, 0); assert.doesNotMatch(JSON.stringify(st), /B1|乙班|NONE/);
+  const al = (await T.call('/api/alerts')).t; assert.match(al, /幫忙a1/); assert.doesNotMatch(al, /幫忙b1/); await T.call('/api/alerts', { all: true }); assert.ok((await S.api('/api/alerts')).alerts.find((a) => /幫忙b1/.test(a.text)).acked === false); assert.ok((await S.api('/api/alerts')).alerts.find((a) => /幫忙a1/.test(a.text)).acked);
+  await S.sync('a1', { inv: { os: 'W', software: [{ n: '秘密軟體' }], sec: { admins: ['x'] } }, conns: [{ proc: 'p', remote: '1.2.3.4' }] }); await S.api('/api/command', { ids: ['a1'], type: 'deploy', args: { cmd: 'secretcmd' } }); const mc = await T.call('/api/machine?id=a1'); assert.equal(mc.st, 200); assert.doesNotMatch(mc.t, /秘密軟體|1\.2\.3\.4|secretcmd|admins/); assert.equal((await T.call('/api/machine?id=b1')).st, 403); assert.equal((await T.call('/api/shot?id=b1')).st, 403);
+  const cmd = async (b) => (await T.call('/api/command', b)).st; assert.equal(await cmd({ ids: ['a1', 'a2'], type: 'lock' }), 200); assert.equal(await cmd({ ids: ['a1'], type: 'shutdown', args: { delay: 60 } }), 200);
+  for (const b of [{ ids: ['a1', 'b1'], type: 'lock' }, { ids: ['none'], type: 'lock' }, { ids: [], type: 'lock' }, { type: 'lock' }, { ids: ['a1'], type: 'deploy', args: { cmd: 'calc' } }, { ids: ['a1'], type: 'inventory' }]) assert.equal(await cmd(b), 403, JSON.stringify(b));
+  assert.equal((await S.sync('b1')).cmds.length, 0, '混到別間的，整批都沒送'); assert.equal((await T.call('/api/wake', { ids: ['b1'] })).st, 403); assert.equal((await T.call('/api/wake', { ids: ['a1'] })).st, 200);
+  // 教室頁
+  const up = async (C, rel) => (await fetch(S.base + '/api/class/upload?rel=' + encodeURIComponent(rel), { method: 'POST', headers: { cookie: C }, body: 'x' })), bad = ['a.exe', 'a.pdf.exe', 'a.bat', 'x/y.ps1', 'a.docm', 'a.lnk', 'a.vbs', 'a.js', 'noext', '.exe', 'a.pdf.', 'a.exe '];
+  for (const n of bad) assert.equal((await up(T.ck, n)).status, 403, n); const fid = (await (await up(T.ck, '講義/第一課.pdf')).json()).fid, other = (await (await up(S.cookie, 'admin.pdf')).json()).fid;
+  const cls = async (b) => (await T.call('/api/class/send', { ids: ['a1'], ...b })); await S.api('/api/class/apps', { apps: [{ name: 'Word', target: 'winword', args: '' }, { name: 'P', target: 'powershell', args: '-File x' }] });
+  const job = await cls({ kind: 'files', files: [fid], open: true }); assert.equal(job.st, 200); for (const b of [{ kind: 'open', target: 'winword' }, { kind: 'open', target: 'https://example.com/a?b=1' }, { kind: 'close', target: 'chrome' }, { kind: 'open', target: 'powershell', args: '-File x' }, { kind: 'files', files: [fid], dest: 'D:\\教材' }]) assert.equal((await cls(b)).st, 200, JSON.stringify(b));
+  for (const b of [{ kind: 'files', files: [other] }, { kind: 'files', files: [fid], dest: 'C:\\Windows\\System32' }, { kind: 'files', files: [fid], dest: 'C:\\PROGRA~1\\x' }, { kind: 'files', files: [fid], dest: '\\\\srv\\x' }, { kind: 'open', target: 'cmd' }, { kind: 'open', target: 'powershell', args: '-c calc' }, { kind: 'open', target: 'winword', args: '/x' }, { kind: 'open', target: 'example.com/x' }, { kind: 'open', target: 'file:///c:/x' }, { kind: 'x' }, { ids: ['a1', 'b1'], kind: 'close', target: 'chrome' }]) assert.equal((await cls(b)).st, 403, JSON.stringify(b));
+  await S.api('/api/class/send', { ids: ['b1'], kind: 'open', target: 'https://admin.example' }); const list = (await T.call('/api/class')); assert.doesNotMatch(list.t, /admin\.example/); const aj = (await S.api('/api/class')).jobs.find((j) => /admin\.example/.test(j.title)); assert.equal((await T.call('/api/class/retry', { jid: aj.jid })).st, 403); assert.equal((await T.call('/api/class/delete', { jid: aj.jid })).st, 403);
+  await S.api('/api/meta', { id: 'a1', group: '乙班' }); assert.equal((await T.call('/api/class/retry', { jid: job.j.jid })).st, 403, '電腦換教室後不能再重送'); assert.equal((await T.call('/api/state')).j.machines.length, 1); await S.api('/api/meta', { id: 'a1', group: '甲班' });
+  // 程式裡出現過的每個網址，用老師身分各打一次
+  const all = new Set(); for (const f of fs.readdirSync(path.join(ROOT, 'server')).filter((n) => n.endsWith('.js'))) for (const m of fs.readFileSync(path.join(ROOT, 'server', f), 'utf8').matchAll(/['"`](\/api\/[a-z0-9/._-]+)['"`]/g)) all.add(m[1].replace(/\/$/, '')); assert.ok(all.size > 90, '有抓到網址清單 ' + all.size);
+  const openGet = new Set(['/api/state', '/api/alerts', '/api/class', '/api/me', '/api/health', '/api/local/status', '/api/logout']), openPost = new Set(['/api/alerts', '/api/login', '/api/logout', '/api/health', '/api/local/status', '/api/me/logout-others', '/api/password']);
+  for (const p of all) { if (p.startsWith('/api/agent/')) { assert.ok([401, 403, 404].includes((await T.call(p)).st), p); continue; } if (!openGet.has(p)) assert.ok([403, 404].includes((await T.call(p)).st), 'GET ' + p); if (!openPost.has(p)) assert.ok([403, 404].includes((await T.call(p, {})).st), 'POST ' + p); }
+  for (const p of all) if (!p.startsWith('/api/agent/') && !['/api/health', '/api/local/status', '/api/login', '/api/logout'].includes(p)) assert.equal((await fetch(S.base + p)).status, 401, '沒登入 ' + p);
+  assert.equal((await S.api('/api/state')).machines.length, 4, '什麼都沒被刪掉');
+  // 遠端控制：老師不行
+  const ws = (ck) => new Promise((ok) => { http.get(S.base + '/api/vnc?id=a1', { headers: { cookie: ck, Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version': '13' } }, (r) => { ok(r.statusCode); r.resume(); }).on('upgrade', (r, s) => { ok(r.statusCode); s.destroy(); }).on('error', () => ok(0)); });
+  assert.equal(await ws(T.ck), 401); assert.equal(await ws(S.cookie), 101); await S.api('/api/accounts/save', { u: 'b2', name: 'B', role: 'admin', isNew: true });
+  // 操作紀錄
+  const L = audits(S), rows = L.trim().split('\n').map((x) => JSON.parse(x)); assert.ok(rows.some((r) => r.u === 'wang' && r.act === '鎖定' && r.ok && r.pcs.join() === 'A1,A2')); assert.ok(rows.some((r) => r.u === 'wang' && r.act === '鎖定' && !r.ok && r.pcs.includes('B1'))); assert.ok(rows.some((r) => r.act === '教室：傳檔案' && /第一課\.pdf/.test(r.info)));
+  for (const w of [password, 'Teach-only-1', 'Test-only-1']) assert.ok(!L.includes(w), '紀錄裡不能有密碼');
+  assert.ok((await S.api('/api/audit?u=wang&q=B1')).list.every((r) => r.u === 'wang' && r.pcs.includes('B1'))); assert.equal((await S.api('/api/audit?from=2099-01-01')).list.length, 0); const csv = await (await S.raw('/api/audit.csv', { headers: { cookie: S.cookie } })).text(); assert.match(csv, /王老師/); await S.stop();
+});
+
+test('帳號：手機驗證碼、備用碼、亂猜會鎖', async () => {
+  const S = await startServer(), { totp } = require(path.join(ROOT, 'server/accounts.js')), code = (k, d = 0) => totp(k, Math.floor(Date.now() / 30000) + d);
+  assert.equal(totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1), '287082'); assert.equal(totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', Math.floor(1111111109 / 30)), '081804', 'RFC 6238 的標準答案');
+  const x = await S.api('/api/me/totp-new', {}); assert.match(x.svg, /^<svg/); await assert.rejects(S.api('/api/me/totp-on', { code: code(x.key), password: 'no' })); const { codes } = await S.api('/api/me/totp-on', { code: code(x.key, -1), password: 'Test-only-1' }); assert.equal(codes.length, 8);
+  const C = client(S), go = (c) => C.call('/api/login', { user: 'admin', password: 'Test-only-1', code: c }); let r = await go(); assert.equal(r.st, 401); assert.equal(r.j.need, 'code'); assert.equal((await C.call('/api/login', { user: 'admin', password: 'wrong' })).j.need, undefined, '密碼錯時不透露有沒有驗證碼');
+  const now = code(x.key); assert.equal((await go(now)).st, 200); assert.equal((await go(now)).st, 401, '同一組不能用第二次'); assert.equal((await go(codes[0])).st, 200); assert.equal((await go(codes[0])).st, 401, '備用碼只能用一次'); assert.equal((await go(codes[1].toUpperCase())).st, 200); assert.equal((await C.call('/api/me')).j.codes, 6);
+  for (const w of [x.key, ...codes, now]) assert.ok(!audits(S).includes(w)); assert.ok(!codes.some((c) => fs.readFileSync(path.join(S.dir, 'data/config.json'), 'utf8').includes(c.replace('-', ''))));
+  for (let i = 0; i < 5; i++) await C.call('/api/login', { user: 'admin', password: '我把密碼打在這' + i }); assert.equal((await go(codes[2])).st, 429); await C.call('/api/login', { user: 'MyPassword!9', password: 'x' }); assert.ok(!audits(S).includes('mypassword!9'), '打錯欄位的密碼不會留在紀錄');
+  spawnSync(process.execPath, ['server.js', '--set-password', 'Reset-by-cmd-1'], { cwd: S.dir }); await S.stop(); const N = await startServer({ dir: S.dir, port: S.port, login: false }); assert.equal((await client(N).call('/api/login', { user: 'admin', password: 'Reset-by-cmd-1' })).st, 200, '手機不見時，用指令重設會關掉驗證碼'); await N.stop();
+});
+
+test('操作紀錄：放進備份、還原不會洗掉、一年後才刪、試算表公式', async () => {
+  const S = await startServer(); await S.api('/api/backup/run', {}); const bk = (await S.api('/api/backup')).list[0].name; await S.api('/api/blacklist', { items: [{ pattern: '=cmd|x' }] }); const before = audits(S); assert.match(before, /立即備份/); await S.api('/api/backup/restore', { name: bk }); await S.stop().catch(() => {});
+  const N = await startServer({ dir: S.dir, port: S.port }); assert.ok(audits(N).includes('改程式黑名單'), '還原之後新的紀錄還在'); assert.ok(audits(N).startsWith(before.slice(0, 200))); await N.stop();
+  const D = tmp('au'), old = new Date(Date.now() - 420 * 86400000), nm = (d) => `audit-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}.log`; fs.writeFileSync(path.join(D, nm(old)), '{}\n'); const half = new Date(Date.now() - 200 * 86400000); fs.writeFileSync(path.join(D, nm(half)), JSON.stringify({ at: +half, u: 'x', act: '鎖定', pcs: ['=1+1'], ok: true }) + '\n壞掉的一行\n');
+  const Q = require(path.join(ROOT, 'server/audit.js'))({ DATA: D, state: { machines: {}, packages: {}, classFiles: {} }, str: (v, n = 200) => String(v ?? '').slice(0, n), cmdNames: {}, opNames: {} }); Q.add({ u: 'y', act: '登入', pcs: [], ok: true }); assert.ok(!fs.existsSync(path.join(D, nm(old)))); const l = Q.query(new URLSearchParams(), 100); assert.deepEqual(l.map((r) => r.u), ['y', 'x']); assert.match(Q.csv(l), /"'=1\+1"/);
 });

@@ -43,10 +43,10 @@ Write-Host '  3) 保持目前的（第一次安裝會是系統亂數）'
 $choice = Read-Host '請選 1/2/3（直接 Enter = 2）'
 Push-Location $dir
 if ($choice -eq '1') {
-    $p1 = Read-Host '輸入新密碼（至少 5 個字）'
+    $p1 = Read-Host '輸入新密碼（至少 8 個字）'
     & $node 'server.js' --set-password $p1
 } elseif ($choice -eq '3') {
-    Write-Host '（沿用目前密碼。若忘了,可之後在看板「安裝說明」頁變更,或重跑此安裝選 1/2。）' -ForegroundColor Yellow
+    Write-Host '（沿用目前密碼。若忘了,可之後在看板「我的帳號」頁變更,或重跑此安裝選 1/2。）' -ForegroundColor Yellow
 } else {
     $len = Read-Host '亂數長度 5 / 8 / 12 / 16 / 20（直接 Enter = 12）'
     if ($len -notmatch '^\d+$') { $len = 12 }
@@ -55,6 +55,8 @@ if ($choice -eq '1') {
     Write-Host "------------------------------`n" -ForegroundColor Yellow
 }
 Pop-Location
+
+Write-Host '登入看板時，帳號請填 admin' -ForegroundColor Cyan
 
 # ---------- 3. 防火牆 ----------
 if (-not (Get-NetFirewallRule -DisplayName 'PCWatch Server' -ErrorAction SilentlyContinue)) {

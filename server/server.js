@@ -48,7 +48,21 @@ function checkPw(pw, salt, hash) {
   const want = Buffer.from(hash, 'hex');
   return h.length === want.length && crypto.timingSafeEqual(h, want);
 }
-function saveConfig() { if (!frozen) backupLib.atomicWrite(CFG_FILE, JSON.stringify(config, null, 2)); }
+function saveConfig() { if (frozen) return; adoptReset(); backupLib.atomicWrite(CFG_FILE, JSON.stringify(config, null, 2)); cfgAt = cfgTime(); }
+// 忘記密碼時會在伺服器還開著的時候執行 --set-password：下次登入或存檔前先讀進來，不會被蓋掉
+let cfgAt = 0;
+const cfgTime = () => { try { return fs.statSync(CFG_FILE).mtimeMs; } catch { return 0; } };
+function adoptReset() {
+  if (!config || !cfgAt || cfgTime() === cfgAt) return;
+  cfgAt = cfgTime();
+  try {
+    const f = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^\ufeff/, ''));
+    if (!(f.pwReset > (config.pwReset || 0)) || !f.adminHash) return;
+    Object.assign(config, { adminSalt: f.adminSalt, adminHash: f.adminHash, pwReset: f.pwReset });
+    const a = (config.accounts || []).find((x) => x.u === 'admin'); if (a) { delete a.totp; delete a.must; }
+    console.log('已套用重設的管理密碼');
+  } catch {}
+}
 
 // 好讀的亂數密碼（去掉容易看錯的 0O1lI）
 function genPw(n) {
@@ -64,6 +78,7 @@ let frozen = false;                    // 還原備份後、重開之前不再�
 const startNotes = backupLib.prepare(DATA);
 let config;
 if (fs.existsSync(CFG_FILE)) {
+  cfgAt = cfgTime();
   config = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^﻿/, ''));
   // 舊版是明碼 adminPassword：自動改成雜湊儲存
   if (config.adminPassword && !config.adminHash) {
@@ -94,8 +109,10 @@ if (fs.existsSync(CFG_FILE)) {
     if (m) pw = genPw(Math.min(64, Math.max(4, parseInt(m[1], 10))));
     if (pw.length < 4) { console.error('密碼太短（至少 4 個字）'); process.exit(1); }
     const h = hashPw(pw);
-    config.adminSalt = h.salt; config.adminHash = h.hash; delete config.adminPassword;
+    config.adminSalt = h.salt; config.adminHash = h.hash; delete config.adminPassword; config.pwReset = Date.now();
+    const ad = (config.accounts || []).find((a) => a.u === 'admin'); if (ad) { delete ad.totp; delete ad.must; }   // 忘記密碼或手機不見時用，驗證碼一起關掉
     saveConfig();
+    console.log('登入帳號：admin');
     console.log('管理密碼已設定為：' + pw);
     process.exit(0);
   }
@@ -191,6 +208,7 @@ function getLive(id) {
 
 // ---------- 小工具 ----------
 function send(res, code, obj, headers = {}) {
+  if (code >= 400 && obj && obj.error) res._err = obj.error;   // 給操作紀錄用
   const body = typeof obj === 'string' ? obj : JSON.stringify(obj);
   res.writeHead(code, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, headers));
   res.end(body);
@@ -203,7 +221,12 @@ function readBody(req, limit = 1e6) {
     req.on('error', reject);
   });
 }
-async function readJson(req, limit) { const t = await readBody(req, limit); return t ? JSON.parse(t) : {}; }
+async function readJson(req, limit) {
+  if (req._json) return req._json;   // 檢查老師權限時已經讀過
+  const t = await readBody(req, limit), j = (t && JSON.parse(t)) || {};
+  req._json = j; if (req._onBody) req._onBody(j);
+  return j;
+}
 function readBuffer(req, limit) {
   return new Promise((resolve, reject) => {
     const chunks = []; let size = 0;
@@ -371,10 +394,10 @@ function classClean() {
 setInterval(() => { try { classSweep(); } catch (e) { console.error('教室工作檢查失敗', e.message); } }, 5000).unref();
 setInterval(() => { try { classClean(); } catch (e) { console.error('教室檔案清理失敗', e.message); } }, 3600000).unref();
 setTimeout(() => { try { classClean(); } catch {} }, 5000).unref();
-function classPublic(page) {
+function classPublic(page, by) {   // by：只看這個人送出的（老師）
   const now = Date.now();
   return {
-    jobs: state.classJobs.filter((j) => (j.page || 'class') === page).map((j) => ({
+    jobs: state.classJobs.filter((j) => (j.page || 'class') === page && (!by || j.by === by)).map((j) => ({
       jid: j.jid, at: j.at, kind: j.kind, kname: maint.OPS[j.kind] ? maint.OPS[j.kind].n : '', title: j.title, open: !!j.open, size: (j.files || []).reduce((a, f) => a + f.size, 0),
       targets: Object.entries(j.targets).map(([id, t]) => ({ id, name: state.machines[id] ? state.machines[id].label || state.machines[id].name : '（已刪除）', online: !!state.machines[id] && now - (state.machines[id].lastSeen || 0) < ONLINE_MS, st: t.st, msg: t.msg })),
     })),
@@ -404,13 +427,13 @@ async function recvFile(req, res, url) {
   }
   return { fid, info: { rel, size, sha: hash.digest('hex'), at: Date.now() } };
 }
-async function classApi(p, req, res, url) {
-  if (p === '/api/class' && req.method === 'GET') return send(res, 200, classPublic(url.searchParams.get('page') || 'class'));
+async function classApi(p, req, res, url, me) {
+  if (p === '/api/class' && req.method === 'GET') return send(res, 200, classPublic(url.searchParams.get('page') || 'class', me.role === 'admin' ? '' : me.u));
   if (p === '/api/class/scan' && req.method === 'GET') return send(res, 200, { apps: (live.get(str(url.searchParams.get('id'), 64)) || {}).apps || null });
   if (req.method !== 'POST') return send(res, 404, { error: 'not found' });
   if (p === '/api/class/upload') {
     const f = await recvFile(req, res, url); if (!f) return;
-    state.classFiles[f.fid] = f.info;
+    state.classFiles[f.fid] = Object.assign(f.info, { by: me.u });
     dirty = true;
     return send(res, 200, { ok: true, fid: f.fid });
   }
@@ -418,7 +441,7 @@ async function classApi(p, req, res, url) {
   if (p === '/api/class/send') {
     const ids = [...new Set(Array.isArray(b.ids) ? b.ids.map(String) : [])].filter((id) => state.machines[id]);
     if (!ids.length) return send(res, 400, { error: '還沒選電腦' });
-    const job = { jid: rand(6), at: Date.now(), kind: b.kind, title: '', targets: {} };
+    const job = { jid: rand(6), at: Date.now(), kind: b.kind, by: me.u, title: '', targets: {} };
     if (b.kind === 'files') {
       const fids = Array.isArray(b.files) ? b.files.slice(0, 500).map(String) : [];
       job.files = fids.filter((f) => state.classFiles[f]).map((f) => ({ fid: f, rel: state.classFiles[f].rel, size: state.classFiles[f].size, sha: state.classFiles[f].sha }));
@@ -486,6 +509,9 @@ const maint = require('./maint.js')({
   trackCid: (cid, mid) => classCids.set(cid, { job: null, mid }),
 });
 
+const { create: makeAccounts, docOk } = require('./accounts.js');
+const audit = require('./audit.js')({ DATA, state, str, cmdNames: CMD_NAMES, opNames: maint.OPS });
+const acc = makeAccounts({ config, saveConfig, hashPw, checkPw, genPw, send, readJson, str, rand, state, clientIp, getCookie: (...a) => getCookie(...a), audit, logEvent, adoptReset });
 const wol = require('./wol.js')({ state, live, getLive, enqueue: (...a) => enqueue(...a), logEvent, onlineMs: ONLINE_MS, rand, touch: () => { dirty = true; } });
 const mem = require('./memcheck.js')({ state, live, onlineMs: ONLINE_MS, addAlert, enqueue: (...a) => enqueue(...a), send, readJson, str, logEvent, touch: () => { dirty = true; } });
 const topo = require('./topo.js')({ state, live, send, readJson, str, ONLINE_MS, touch: () => { dirty = true; }, netOf: (m) => maint.netOf(m), clientOf: (m) => (live.get(m.id) || {}).ip || m.lastIp || '' });
@@ -653,34 +679,41 @@ async function agentSync(req, res) {
 }
 
 // ---------- 管理者登入 ----------
-const sessions = new Map();
-const fails = new Map();
 function getCookie(req, name) {
   const m = (req.headers.cookie || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
   return m ? m[1] : '';
 }
-function isAdmin(req) {
-  const sid = getCookie(req, 'pcw_sid');
-  const exp = sid && sessions.get(sid);
-  if (!exp) return false;
-  if (exp < Date.now()) { sessions.delete(sid); return false; }
-  return true;
-}
-async function login(req, res) {
-  const ip = clientIp(req);
-  const f = fails.get(ip) || { n: 0, t: 0 };
-  if (f.n >= 5 && Date.now() - f.t < 60000) return send(res, 429, { error: '錯誤太多次，請一分鐘後再試' });
-  let b; try { b = await readJson(req); } catch { return send(res, 400, { error: 'bad json' }); }
-  if (!checkPw(b.password, config.adminSalt, config.adminHash)) {
-    fails.set(ip, { n: f.n + 1, t: Date.now() });
-    logEvent('login-fail', '', '登入失敗', { ip });
-    return send(res, 401, { error: '密碼錯誤' });
+// 老師能用的功能一項一項列在這裡，沒列到的一律擋。回傳 true＝已經回覆
+const TEACH_CMD = new Set(['lock', 'message', 'shutdown', 'restart', 'cancel', 'kill', 'screenshot']);
+const TEACH_DEST = /^(?:[abd-z]:\\|c:\\users\\public\\)/i;   // C 槽只能放公用資料夾，免得寫進系統
+async function teacherStop(p, req, res, url, me) {
+  const no = (t) => { send(res, 403, { error: t || '這個功能只有管理員能用' }); return true; };
+  const far = '有電腦不在你的教室，沒有送出', GET = req.method === 'GET', POST = req.method === 'POST', id = str(url.searchParams.get('id'), 64);
+  if (GET && (p === '/api/state' || p === '/api/alerts')) return false;
+  if (GET && (p === '/api/shot' || p === '/api/machine')) return acc.sees(me, id) ? false : no('這台不在你的教室');
+  if (GET && p === '/api/class') return (url.searchParams.get('page') || 'class') === 'class' ? false : no();
+  if (POST && p === '/api/class/upload') return docOk(url.searchParams.get('rel') || '') ? false : (req.resume(), no('老師帳號只能傳文件、圖片、影音和壓縮檔'));
+  if (!POST || !['/api/command', '/api/wake', '/api/alerts', '/api/class/send', '/api/class/retry', '/api/class/delete'].includes(p)) return no();
+  let b; try { b = await readJson(req); } catch { send(res, 400, { error: 'bad json' }); return true; }
+  const all = (x) => Array.isArray(x) && x.length > 0 && x.every((i) => acc.sees(me, String(i)));
+  if (p === '/api/alerts') return false;   // 裡面只會處理自己教室的
+  if (p === '/api/wake') return all(b.ids) ? false : no(far);
+  if (p === '/api/command') return !TEACH_CMD.has(b.type) ? no() : all(b.ids) ? false : no(far);
+  if (p === '/api/class/send') {
+    if (!all(b.ids)) return no(far);
+    if (b.kind === 'files') {
+      if ((Array.isArray(b.files) ? b.files : []).some((f) => { const x = state.classFiles[f]; return x && (x.by !== me.u || !docOk(x.rel)); })) return no('只能傳自己上傳的檔案');
+      const d = str(b.dest, 200).trim(); if (d && !TEACH_DEST.test(d)) return no('老師帳號不能把檔案放進 C 槽的系統資料夾，請留空或改用 D 槽');
+      return false;
+    }
+    if (b.kind === 'close') return false;
+    if (b.kind !== 'open') return no();
+    const t = str(b.target, 400).trim(), g = str(b.args, 400).trim();
+    return (/^https?:\/\/[^\s"]+$/i.test(t) && !g) || state.classApps.some((x) => x.target === t && (x.args || '') === g) ? false : no('老師帳號只能打開網址（要寫 https://）或常用清單裡的軟體');
   }
-  fails.delete(ip);
-  const sid = rand(24);
-  sessions.set(sid, Date.now() + 12 * 3600e3);
-  logEvent('login', '', '管理者登入', { ip });
-  send(res, 200, { ok: true }, { 'Set-Cookie': `pcw_sid=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200` });
+  const j = state.classJobs.find((x) => x.jid === b.jid);
+  if (!j || j.by !== me.u) return no('只能處理自己送出的');
+  return p === '/api/class/retry' && !Object.keys(j.targets).every((i) => acc.sees(me, i)) ? no(far) : false;
 }
 
 // ---------- 看板 API ----------
@@ -880,11 +913,8 @@ async function api(req, res, url) {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(fb);
   }
-  if (p === '/api/login' && req.method === 'POST') return login(req, res);
-  if (p === '/api/logout') {
-    sessions.delete(getCookie(req, 'pcw_sid'));
-    return send(res, 200, { ok: true }, { 'Set-Cookie': 'pcw_sid=; Path=/; Max-Age=0' });
-  }
+  if (p === '/api/login' && req.method === 'POST') return acc.login(req, res);
+  if (p === '/api/logout') return acc.logout(req, res);
   if (p === '/api/local/status') {
     // 只給伺服器電腦自己的托盤程式用
     const ip = clientIp(req);
@@ -901,14 +931,21 @@ async function api(req, res, url) {
       urls: localUrls(), port: PORT,
     });
   }
-  if (!isAdmin(req)) return send(res, 401, { error: 'login' });
-  const now = Date.now();
+  const me = acc.current(req);
+  if (!me) return send(res, 401, { error: 'login' });
+  audit.watch(req, res, p, me, clientIp(req));
+  if (p === '/api/me' || p === '/api/password' || /^\/api\/(me|accounts|audit)(\/|\.|$)/.test(p)) return acc.api(p, req, res, me, url);
+  if (me.must) return send(res, 403, { error: '請先把臨時密碼改成自己的密碼' });
+  const teach = me.role !== 'admin';
+  if (teach && await teacherStop(p, req, res, url, me)) return;
+  const now = Date.now(), mine = (id) => !teach || acc.sees(me, id);
 
   if (p === '/api/state') {
-    const machines = Object.values(state.machines).map((m) => summary(m, now));
+    const machines = Object.values(state.machines).filter((m) => mine(m.id)).map((m) => summary(m, now));
     const meta = versionMeta();
     const av = meta.version;
     const uv = unix.ver(), agentOld = Object.values(state.machines).filter((m) => { const v = m.plat ? uv : av; return now - (m.lastSeen || 0) < ONLINE_MS && m.agentVer && v && m.agentVer !== v; }).length;
+    if (teach) return send(res, 200, { now, machines, unacked: state.alerts.filter((a) => !a.acked && mine(a.machineId)).length, warn: [], ver: meta.version, date: meta.date, author: AUTHOR });
     return send(res, 200, { now, machines, unacked: state.alerts.filter((a) => !a.acked).length, warn: [...backup.warn(), ...srvWarn(), ...rollout.warn()], blv: state.blacklist.version,
       ver: meta.version, date: meta.date, author: AUTHOR, agentVer: av, agentOld });
   }
@@ -923,6 +960,14 @@ async function api(req, res, url) {
     if (!m) return send(res, 404, { error: 'not found' });
     const L = getLive(m.id);
     L.wantProcsUntil = now + 15000; // 有人在看詳細資料時，電腦每次回報都附上程式清單
+    if (teach) {   // 老師看得到上課需要的，看不到軟體清單、安全狀態、對外連線和管理員下過的指令
+      const { software, sec, winget, ...inv } = m.inv || {};
+      return send(res, 200, {
+        summary: summary(m, now), machine: { id: m.id, name: m.name, label: m.label, group: m.group, plat: m.plat, inv, invAt: m.invAt, firstSeen: m.firstSeen, agentVer: m.agentVer }, mem: null,
+        live: { stat: L.stat, net: L.net, hist: L.hist, procs: L.procs, procsAt: L.procsAt, log: L.log.filter((x) => TEACH_CMD.has(x.type) || /^class/.test(x.type) || x.type === 'wol').map((x) => ({ ...x, args: undefined })), shotAt: L.shot ? L.shot.at : 0, act: L.act, conns: [] },
+        alerts: state.alerts.filter((a) => a.machineId === m.id).slice(0, 50),
+      });
+    }
     return send(res, 200, {
       summary: summary(m, now), machine: m, mem: now - (m.lastSeen || 0) < ONLINE_MS ? mem.diagnose(m) : null,
       live: { stat: L.stat, net: L.net, hist: L.hist, procs: L.procs, procsAt: L.procsAt, log: L.log, shotAt: L.shot ? L.shot.at : 0, act: L.act, conns: L.conns },
@@ -1031,7 +1076,7 @@ async function api(req, res, url) {
   if (p === '/api/backup/ack') { config.srvAck = Date.now(); saveConfig(); }
   if (p === '/api/backup' || p.startsWith('/api/backup/')) return backup.api(p, req, res, url);
   if (p === '/api/maint' || p.startsWith('/api/maint/')) return maint.api(p, req, res, url);
-  if (p === '/api/class' || p.startsWith('/api/class/')) return classApi(p, req, res, url);
+  if (p === '/api/class' || p.startsWith('/api/class/')) return classApi(p, req, res, url, me);
   if (p === '/api/packages') {
     return send(res, 200, { packages: Object.values(state.packages).sort((a, b) => b.at - a.at) });
   }
@@ -1064,25 +1109,15 @@ async function api(req, res, url) {
     if (pkg) { try { fs.unlinkSync(path.join(PKG_DIR, pkg.pkgId)); } catch {} delete state.packages[pkg.pkgId]; dirty = true; }
     return send(res, 200, { ok: true });
   }
-  if (p === '/api/password' && req.method === 'POST') {
-    const b = await readJson(req);
-    if (!checkPw(b.old, config.adminSalt, config.adminHash)) return send(res, 401, { error: '目前的密碼不對' });
-    if (!b.new || String(b.new).length < 5) return send(res, 400, { error: '新密碼至少 5 個字' });
-    const h = hashPw(b.new);
-    config.adminSalt = h.salt; config.adminHash = h.hash;
-    saveConfig();
-    for (const k of [...sessions.keys()]) if (k !== getCookie(req, 'pcw_sid')) sessions.delete(k); // 讓其他地方重新登入
-    return send(res, 200, { ok: true });
-  }
   if (p === '/api/alerts') {
     if (req.method === 'POST') {
       const b = await readJson(req);
-      for (const a of state.alerts) if (b.all || (b.ids || []).includes(a.aid)) a.acked = true;
+      for (const a of state.alerts) if ((b.all || (b.ids || []).includes(a.aid)) && mine(a.machineId)) a.acked = true;
       dirty = true;
     }
     const names = {};
     for (const m of Object.values(state.machines)) names[m.id] = m.label || m.name;
-    return send(res, 200, { alerts: state.alerts.slice(0, 300).map((a) => Object.assign({ machine: names[a.machineId] || '(已刪除)' }, a)) });
+    return send(res, 200, { alerts: state.alerts.filter((a) => mine(a.machineId)).slice(0, 300).map((a) => Object.assign({ machine: names[a.machineId] || '(已刪除)' }, a)) });
   }
   if (p === '/api/events' || p === '/api/events.csv') {
     const kind = str(url.searchParams.get('kind'), 20);
@@ -1315,8 +1350,9 @@ function handleRelay(req, socket, head) {
 }
 function handleVnc(req, socket) {
   const url = new URL(req.url, 'http://x');
-  // 驗證：必須是已登入的管理者（用同一個 cookie）
-  if (!isAdmin(req)) { socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n'); return; }
+  // 驗證：必須是已登入的管理員（用同一個 cookie）
+  const me = acc.current(req);
+  if (!me || me.role !== 'admin' || me.must) { socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n'); return; }
   const m = state.machines[str(url.searchParams.get('id'), 64)];
   const ip = m && (getLive(m.id).ip || m.lastIp);
   if (!m || !ip) { socket.end('HTTP/1.1 404 Not Found\r\n\r\n'); return; }
@@ -1328,13 +1364,15 @@ function handleVnc(req, socket) {
   if (proto) lines.push('Sec-WebSocket-Protocol: ' + proto.split(',')[0].trim());
   socket.write(lines.join('\r\n') + '\r\n\r\n');
 
+  let t0 = 0, off = () => {}; const mname = m.label || m.name, uip = clientIp(req);
   let tcp = null, buf = Buffer.alloc(0), closed = false, pend = [], waiter = null;
   const removeWaiter = () => { if (waiter) { clearTimeout(waiter.timer); relayWaiters.delete(waiter.token); waiter = null; } };
-  const shut = () => { if (closed) return; closed = true; removeWaiter(); try { if (tcp) tcp.destroy(); } catch {} try { socket.destroy(); } catch {} };
+  const shut = () => { if (closed) return; closed = true; off(); audit.add({ u: me.u, name: me.name, ip: uip, act: '遠端控制', info: t0 ? `用了 ${Math.max(1, Math.round((Date.now() - t0) / 60000))} 分鐘` : '', pcs: [mname], ok: !!t0, err: t0 ? undefined : '沒有連上' }); removeWaiter(); try { if (tcp) tcp.destroy(); } catch {} try { socket.destroy(); } catch {} };
+  off = acc.onKick(me.u, () => shut());
   if (m.plat) { vncFail(m.id, platNo(m)); return shut(); }
   const attach = (sock, how) => {
     if (closed) { try { sock.destroy(); } catch {} return; }
-    tcp = sock; try { tcp.setNoDelay(true); } catch {}
+    tcp = sock; t0 = Date.now(); try { tcp.setNoDelay(true); } catch {}
     if (m) { getLive(m.id).log.unshift({ cid: rand(4), type: 'vnc', name: '遠端控制', at: Date.now(), status: 'sent', msg: (how === 'reverse' ? '開始連線（電腦端中繼）' : '開始連線 ') + ip }); logEvent('remote', m.id, `開始遠端控制 ${m.label || m.name}` + (how === 'reverse' ? '（電腦端中繼）' : ''), { mname: m.label || m.name }); }
     tcp.on('data', (d) => { try { socket.write(wsFrame(d)); } catch { shut(); } });
     relayN++; tcp.once('close', () => { relayN--; });

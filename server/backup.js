@@ -10,6 +10,7 @@ const os = require('os');
 const crypto = require('crypto');
 
 const CORE = ['config.json', 'state.json', 'usage.json', 'events.log', 'events.log.1', 'server.pfx'];
+const AUDIT = /^audit-\d{6}\.log$/;     // 操作紀錄，每月一個
 const NAME_RE = /^pcwatch-(\d{8})-(\d{6})(-before|-update)?\.tar\.gz$/;
 const CLASS_RE = /^class\/[\w-]{8,30}$/;
 const MAGIC = Buffer.from('PCWBK1\n');
@@ -63,7 +64,7 @@ function verify(gz) {
   f.delete('manifest.json');
   if (Object.keys(m.files).length !== f.size) throw fail('備份檔內容和清單不符');
   for (const [n, b] of f) {
-    if (!CORE.includes(n) && !CLASS_RE.test(n)) throw fail('備份檔裡有不該有的檔案');
+    if (!CORE.includes(n) && !AUDIT.test(n) && !CLASS_RE.test(n)) throw fail('備份檔裡有不該有的檔案');
     if (m.files[n] !== sha(b)) throw fail('備份檔內容和清單不符，可能被改過');
   }
   let cfg, st;
@@ -155,6 +156,8 @@ function prepare(DATA) {
       const src = path.join(pend, n), dst = path.join(DATA, n);
       if (fs.existsSync(src)) atomicWrite(dst, fs.readFileSync(src)); else fs.rmSync(dst, { force: true });
     }
+    // 操作紀錄只補不蓋：現有的比較長就留著，還原不會把紀錄洗掉
+    for (const n of fs.readdirSync(pend).filter((x) => AUDIT.test(x))) { const src = path.join(pend, n), dst = path.join(DATA, n); if (!fs.existsSync(dst) || fs.statSync(dst).size < fs.statSync(src).size) atomicWrite(dst, fs.readFileSync(src)); }
     for (const n of fs.existsSync(path.join(pend, 'class')) ? fs.readdirSync(path.join(pend, 'class')) : []) atomicWrite(path.join(DATA, 'class', n), fs.readFileSync(path.join(pend, 'class', n)));
     const at = fs.readFileSync(path.join(pend, 'ok'), 'utf8');
     fs.rmSync(pend, { recursive: true, force: true });
@@ -189,7 +192,7 @@ function create(ctx) {
   function build(withExtra = true) {
     flush();
     const files = [];
-    for (const n of CORE) { const f = path.join(DATA, n); if (fs.existsSync(f)) files.push([n, fs.readFileSync(f)]); }
+    for (const n of [...CORE, ...fs.readdirSync(DATA).filter((x) => AUDIT.test(x)).sort()]) { const f = path.join(DATA, n); if (fs.existsSync(f)) files.push([n, fs.readFileSync(f)]); }
     if (withExtra) for (const fid of extraFiles()) { const f = path.join(DATA, 'class', fid); if (fs.existsSync(f) && fs.statSync(f).size < 20 * 1048576) files.push(['class/' + fid, fs.readFileSync(f)]); }
     const m = { app: 'PCWatch', ver: version(), at: new Date().toISOString(), files: Object.fromEntries(files.map(([n, b]) => [n, sha(b)])) };
     return pack([['manifest.json', Buffer.from(JSON.stringify(m, null, 1))], ...files]);

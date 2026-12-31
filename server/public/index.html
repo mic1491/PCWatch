@@ -274,6 +274,16 @@ canvas{width:100%;height:220px;background:var(--card);border:1px solid var(--lin
 #login{position:fixed;inset:0;background:radial-gradient(900px 500px at 100% 0%,#e6e8fb 0%,transparent 55%),radial-gradient(800px 560px at 0% 100%,#e9ecf6 0%,transparent 55%),var(--bg);display:flex;align-items:center;justify-content:center;z-index:20}
 #login form{background:#fff;padding:34px;border-radius:20px;box-shadow:0 24px 60px rgba(38,48,67,.22);width:330px;display:flex;flex-direction:column;gap:13px}
 .slogan{border-top:1px solid var(--line);margin-top:8px;padding-top:16px;text-align:center;display:flex;flex-direction:column;gap:3px}.slogan span{font-size:12.5px;color:var(--sub)}
+body.teacher .adm{display:none!important}
+#acList td,#acList th{white-space:nowrap}#auList table{min-width:720px}
+.toolbar input[type=date]{border:1px solid #e3e8f2;border-radius:12px;padding:8px 10px;font:inherit;font-size:13px;color:var(--ink);background:#fff}
+.side-foot .who{font-size:13px;font-weight:600;padding:0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lgIn,#lgNew{display:flex;flex-direction:column;gap:13px}#lgIn[hidden],#lgNew[hidden],#login label[hidden]{display:none}
+#login label{font-size:13px;color:var(--sub);display:flex;flex-direction:column;gap:5px}#login .muted{line-height:1.5}
+.acform{display:grid;gap:12px;max-width:560px}.acform label{display:grid;gap:5px;font-size:13px;color:var(--sub)}.acform input[type=text],.acform input[type=password],.acform select{width:100%}
+.acgs{display:flex;flex-wrap:wrap;gap:8px}.pwshow{font:700 22px/1.4 ui-monospace,Consolas,monospace;background:#f3f5fb;border-radius:12px;padding:12px 16px;margin:10px 0;user-select:all;word-break:break-all}
+.qr{width:200px;height:200px;border:1px solid var(--line);border-radius:12px;overflow:hidden}.qr svg{display:block;width:100%;height:100%}
+.codes{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;font:600 16px ui-monospace,Consolas,monospace;max-width:560px;margin:10px 0}
 #login h2{margin:0 0 4px;font-size:22px;font-weight:800;letter-spacing:-.4px}
 .err{color:var(--bad);font-size:13px;min-height:18px;font-weight:600}
 #toast{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#273244;color:#fff;padding:10px 18px;border-radius:999px;display:none;z-index:30;box-shadow:0 12px 34px rgba(38,48,67,.4);font-weight:600}
@@ -333,10 +343,19 @@ dl{grid-template-columns:92px 1fr}
 <div id="login" hidden>
   <form id="loginForm">
     <h2>PCWatch 電腦管理系統</h2>
-    <div class="muted">請輸入管理密碼</div>
-    <input type="password" id="pw" autocomplete="current-password" autofocus>
+    <div id="lgIn">
+      <label>帳號<input type="text" id="lgUser" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <label>密碼<input type="password" id="pw" autocomplete="current-password"></label>
+      <label id="lgCodeBox" hidden>手機驗證碼<input type="text" id="lgCode" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位數字，或一組備用碼"></label>
+      <div class="muted" id="lgHint" hidden>原本就在用的人，帳號請填 <b>admin</b>，密碼不變。</div>
+    </div>
+    <div id="lgNew" hidden>
+      <div class="muted">第一次登入，請把臨時密碼改成自己的密碼（至少 8 個字）。</div>
+      <label>新密碼<input type="password" id="lgN1" autocomplete="new-password"></label>
+      <label>再輸入一次<input type="password" id="lgN2" autocomplete="new-password"></label>
+    </div>
     <div class="err" id="loginErr"></div>
-    <button class="pri" type="submit">登入</button>
+    <button class="pri" type="submit" id="lgGo">登入</button>
     <div class="slogan"><span>Matt@IT診療室</span></div>
   </form>
 </div>
@@ -348,22 +367,26 @@ dl{grid-template-columns:92px 1fr}
     <div class="grp">監控</div>
     <button data-view="pcs" class="on"><span class="ni">🖥️</span>電腦</button>
     <button data-view="wall"><span class="ni">🖼️</span>畫面牆</button>
-    <button data-view="topo"><span class="ni">🌐</span>拓樸</button>
+    <button data-view="topo" class="adm"><span class="ni">🌐</span>拓樸</button>
     <button data-view="alerts"><span class="ni">🔔</span>警示<span class="badge" id="abadge" hidden></span></button>
     <div class="grp">管理</div>
     <button data-view="class"><span class="ni">🏫</span>教室</button>
-    <button data-view="maint"><span class="ni">🧰</span>維護</button>
-    <button data-view="bl"><span class="ni">🚫</span>程式黑名單</button>
-    <button data-view="auto"><span class="ni">⚙️</span>自動化</button>
-    <button data-view="deploy"><span class="ni">📦</span>派送</button>
+    <button data-view="maint" class="adm"><span class="ni">🧰</span>維護</button>
+    <button data-view="bl" class="adm"><span class="ni">🚫</span>程式黑名單</button>
+    <button data-view="auto" class="adm"><span class="ni">⚙️</span>自動化</button>
+    <button data-view="deploy" class="adm"><span class="ni">📦</span>派送</button>
     <div class="grp">系統</div>
-    <button data-view="stats"><span class="ni">📊</span>統計紀錄</button>
-    <button data-view="host"><span class="ni">🗄️</span>伺服器</button>
-    <button data-view="backup"><span class="ni">💾</span>備份</button>
-    <button data-view="debug"><span class="ni">🩹</span>除錯</button>
-    <button data-view="setup"><span class="ni">⬇️</span>安裝說明</button>
+    <button data-view="mine"><span class="ni">👤</span>我的帳號</button>
+    <button data-view="acct" class="adm"><span class="ni">👥</span>帳號管理</button>
+    <button data-view="audit" class="adm"><span class="ni">📝</span>操作紀錄</button>
+    <button data-view="stats" class="adm"><span class="ni">📊</span>統計紀錄</button>
+    <button data-view="host" class="adm"><span class="ni">🗄️</span>伺服器</button>
+    <button data-view="backup" class="adm"><span class="ni">💾</span>備份</button>
+    <button data-view="debug" class="adm"><span class="ni">🩹</span>除錯</button>
+    <button data-view="setup" class="adm"><span class="ni">⬇️</span>安裝說明</button>
   </nav>
   <div class="side-foot">
+    <div class="who" id="who"></div>
     <div class="stat" id="hstat"></div>
     <button class="logout" id="logout">登出</button>
   </div>
@@ -442,8 +465,8 @@ dl{grid-template-columns:92px 1fr}
         <h3>打開軟體或網址</h3>
         <div id="clsApps" class="clsrow"></div>
         <input type="text" id="clsTarget" placeholder="網址，或軟體名稱、路徑，例：winword" style="width:100%;margin-top:10px">
-        <details><summary class="muted">加上啟動參數</summary><input type="text" id="clsArgs" placeholder="一般不用填" style="width:100%;margin-top:6px"></details>
-        <div class="clsrow" style="margin-top:12px"><button class="pri" id="clsRun">打開</button><button id="clsSave">存成常用</button><button id="clsScan">從學生電腦挑</button></div>
+        <details class="adm"><summary class="muted">加上啟動參數</summary><input type="text" id="clsArgs" placeholder="一般不用填" style="width:100%;margin-top:6px"></details>
+        <div class="clsrow" style="margin-top:12px"><button class="pri" id="clsRun">打開</button><button id="clsSave" class="adm">存成常用</button><button id="clsScan" class="adm">從學生電腦挑</button></div>
         <div id="clsScanBox" hidden><input type="search" id="clsScanQ" placeholder="搜尋軟體" style="width:100%;margin-top:10px"><div id="clsScanList" class="clsscan"></div></div>
         <h3 style="margin-top:22px">關閉軟體</h3>
         <div class="clsrow"><input type="text" id="clsKill" placeholder="程式名稱，例：chrome" style="flex:1;min-width:140px"><button class="danger" id="clsClose">整批關閉</button></div>
@@ -614,6 +637,28 @@ dl{grid-template-columns:92px 1fr}
       <div class="panel" style="margin-top:14px"><h3>這台主機</h3><dl class="hodl" id="hoInfo"></dl></div></div>
     </div>
   </section>
+  <section id="v-mine" hidden>
+    <div class="panel"><h3 id="meName"></h3><div id="meInfo" class="muted"></div></div>
+    <div class="panel"><h3>改密碼</h3>
+      <div class="acform">
+        <label>目前的密碼<input type="password" id="pwOld" autocomplete="current-password"></label>
+        <label>新密碼（至少 8 個字）<input type="text" id="pwNew" autocomplete="off" spellcheck="false"></label>
+        <div class="clsrow"><button class="pri" id="pwSave">變更</button><span class="muted">或產生亂數：</span><select id="pwLen" style="width:auto"><option>8</option><option selected>12</option><option>16</option><option>20</option></select><button id="pwGen">產生</button></div>
+        <div class="muted" id="pwMsg">變更後，你在其他地方的登入會全部登出。</div>
+      </div>
+    </div>
+    <div class="panel adm"><h3>手機驗證碼</h3><div id="meTotp"></div></div>
+    <div class="panel"><h3>其他地方的登入</h3><p class="muted" style="margin-top:0">用過公用電腦忘記登出時，按這個。這裡的登入會保留。</p><button id="meOut">登出其他地方</button></div>
+  </section>
+  <section id="v-acct" hidden>
+    <div class="toolbar"><button class="pri" id="acAdd">＋ 新增帳號</button><span class="muted">老師只看得到、也只能操作指定教室的電腦；不能遠端控制、派送和改設定。</span></div>
+    <div class="panel" id="acEdit" hidden></div>
+    <div class="panel" id="acList"></div>
+  </section>
+  <section id="v-audit" hidden>
+    <div class="toolbar"><select id="auU" aria-label="帳號"><option value="">所有人</option></select><label>從 <input type="date" id="auFrom"></label><label>到 <input type="date" id="auTo"></label><input type="search" id="auQ" placeholder="搜尋電腦、動作或內容"><button id="auCsv">匯出 CSV</button></div>
+    <div class="panel"><div id="auList" class="mtbl"></div><p class="muted" id="auNote" style="margin-bottom:0"></p></div>
+  </section>
   <section id="v-stats" hidden>
     <div class="toolbar">
       <label>統計區間：<select id="stDays"><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select></label>
@@ -708,7 +753,7 @@ dl{grid-template-columns:92px 1fr}
 <div class="batch" id="batch">
   <span id="batchN"></span>
   <button data-b="class">傳檔案／開軟體</button>
-  <button data-b="group">設定群組</button>
+  <button data-b="group" class="adm">設定群組</button>
   <button data-b="message">傳訊息</button>
   <button data-b="lock">鎖定</button>
   <button data-b="wake">開機</button>
@@ -725,14 +770,14 @@ dl{grid-template-columns:92px 1fr}
       <div class="t"><span class="dot" id="dDot"></span><h2 id="dName"></h2><button id="dClose">關閉</button></div>
       <div class="muted" id="dSub"></div>
       <div class="acts">
-        <button id="dRemote" class="pri">遠端控制</button>
+        <button id="dRemote" class="pri adm">遠端控制</button>
         <button data-d="message">傳訊息</button>
         <button data-d="lock">鎖定</button>
         <button data-d="wake" id="dWake">開機</button>
         <button data-d="restart" class="danger">重新開機</button>
         <button data-d="shutdown" class="danger">關機</button>
         <button data-d="cancel">取消關機</button>
-        <button data-d="inventory">重新盤點</button>
+        <button data-d="inventory" class="adm">重新盤點</button>
       </div>
       <div class="tabs">
         <button data-t="info" class="on">概要</button>
@@ -783,25 +828,55 @@ async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (r.status === 401 && path !== '/api/login') { showLogin(); throw new Error('login'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || r.statusText);
+  if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { need: j.need });
   return j;
 }
 
 // ---------- 登入 ----------
-function showLogin() { $('#login').hidden = false; $('#pw').focus(); }
+let ME = null, lgTmp = '';
+const lgSaved = () => { try { return localStorage.getItem('pcwUser') || ''; } catch { return ''; } };
+function showLogin() {
+  if (!$('#login').hidden && !$('#lgIn').hidden) return;
+  ME = null; lgTmp = ''; $('#lgIn').hidden = false; $('#lgNew').hidden = $('#lgCodeBox').hidden = true; $('#lgGo').textContent = '登入'; $('#pw').value = $('#lgCode').value = '';
+  $('#lgUser').value = lgSaved(); $('#lgHint').hidden = !!lgSaved(); $('#login').hidden = false; (lgSaved() ? $('#pw') : $('#lgUser')).focus();
+}
+// 換人登入時，把上一個人留在畫面上的東西清掉
+async function enter() {
+  const was = ME; ME = await api('/api/me');
+  if (ME.must) {
+    $('#login').hidden = false; $('#lgIn').hidden = true; $('#lgNew').hidden = false; $('#lgGo').textContent = '改密碼並進入'; $('#lgN1').value = $('#lgN2').value = ''; $('#lgN1').focus(); return;
+  }
+  $('#login').hidden = true; document.body.classList.toggle('teacher', ME.role !== 'admin');
+  $('#clsTarget').placeholder = ME.role === 'admin' ? '網址，或軟體名稱、路徑，例：winword' : '網址，例：https://www.edu.tw';
+  $('#who').textContent = ME.name; $('#who').title = `${ME.u}（${ME.role === 'admin' ? '管理員' : '老師'}）`;
+  if (!was || was.u !== ME.u) { closeDrawer(); selected.clear(); clsSel.clear(); machines = []; $('nav [data-view=pcs]').click(); }
+  await refresh();
+}
 $('#loginForm').onsubmit = async (e) => {
-  e.preventDefault();
-  try { await api('/api/login', { password: $('#pw').value }); $('#login').hidden = true; $('#pw').value = ''; refresh(); }
-  catch (err) { $('#loginErr').textContent = err.message; }
+  e.preventDefault(); $('#loginErr').textContent = '';
+  try {
+    if (!$('#lgNew').hidden) {
+      const n = $('#lgN1').value; if (n !== $('#lgN2').value) throw new Error('兩次輸入的不一樣'); if (n.length < 8) throw new Error('密碼至少 8 個字');
+      const old = lgTmp || prompt('請再輸入一次臨時密碼：'); if (!old) return;
+      await api('/api/password', { old, new: n }); lgTmp = ''; return await enter();
+    }
+    const user = $('#lgUser').value.trim() || 'admin', password = $('#pw').value;
+    await api('/api/login', { user, password, code: $('#lgCodeBox').hidden ? '' : $('#lgCode').value });
+    try { localStorage.setItem('pcwUser', user.toLowerCase()); } catch {}
+    lgTmp = password; $('#pw').value = $('#lgCode').value = ''; await enter(); if (ME && !ME.must) lgTmp = '';
+  } catch (err) {
+    if (err.need === 'code') { const first = $('#lgCodeBox').hidden; $('#lgCodeBox').hidden = false; $('#lgCode').value = ''; $('#lgCode').focus(); if (first) { $('#loginErr').textContent = ''; return; } }
+    $('#loginErr').textContent = err.message;
+  }
 };
-$('#logout').onclick = async () => { await fetch('/api/logout'); showLogin(); };
+$('#logout').onclick = async () => { await fetch('/api/logout'); location.reload(); };
 
 // ---------- 分頁 ----------
 let view = 'pcs';
 $$('nav button').forEach((b) => (b.onclick = () => {
   view = b.dataset.view;
   $$('nav button').forEach((x) => x.classList.toggle('on', x === b));
-  for (const v of ['pcs', 'topo', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'host', 'backup', 'debug', 'setup']) $('#v-' + v).hidden = v !== view;
+  for (const v of ['pcs', 'topo', 'wall', 'alerts', 'class', 'maint', 'bl', 'auto', 'deploy', 'stats', 'mine', 'acct', 'audit', 'host', 'backup', 'debug', 'setup']) $('#v-' + v).hidden = v !== view;
   if (view === 'alerts') loadAlerts();
   if (view === 'bl') loadBl();
   if (view === 'setup') loadSetup();
@@ -812,6 +887,9 @@ $$('nav button').forEach((b) => (b.onclick = () => {
   if (view === 'auto') loadAuto();
   if (view === 'stats') loadStats();
   if (view === 'host') loadHost();
+  if (view === 'mine') loadMine();
+  if (view === 'acct') { $('#acEdit').hidden = true; loadAcct(); }
+  if (view === 'audit') loadAudit();
   if (view === 'backup') { loadBackup(); loadNotify(); }
   if (view === 'debug') loadDebug();
   if (view === 'topo') { tpFit = true; loadTopo(); }
@@ -906,7 +984,7 @@ function renderGrid() {
   renderGroups();
   const list = visible().sort((a, b) => (a.group || '~').localeCompare(b.group || '~', 'zh-Hant') || (a.label || a.name).localeCompare(b.label || b.name, 'zh-Hant', { numeric: true }));
   let html = '';
-  if (!machines.length) html = `<div class="empty">還沒有電腦連上來。請到「安裝說明」照步驟在學生電腦上安裝。</div>`;
+  if (!machines.length) html = `<div class="empty">${ME && ME.role !== 'admin' ? (ME.groups.length ? '你的教室目前沒有電腦。' : '還沒有指定教室給你，請找管理員。') : '還沒有電腦連上來。請到「安裝說明」照步驟在學生電腦上安裝。'}</div>`;
   else if (!list.length) html = `<div class="empty">沒有符合條件的電腦</div>`;
   else {
     let cur = null;
@@ -1141,7 +1219,7 @@ function renderInfo(d, s, m, inv, st) {
     : wg.count === 0 ? '<span class="tag ok">都是最新</span>'
     : `<span class="tag warn">${wg.count} 個可更新</span>${(wg.items && wg.items.length) ? `<details style="margin-top:4px"><summary>看清單</summary>${wg.items.map((x) => `${esc(x.n)} <span class="muted">${esc(x.cur)} → ${esc(x.avail)}</span>`).join('<br>')}</details>` : ''}`;
   $('#t-info').innerHTML = `
-  <div class="panel kv"><dl>
+  <div class="panel kv adm"><dl>
     <dt>標籤</dt><dd><input type="text" id="mLabel" value="${esc(m.label)}" placeholder="例：圖書館 19 號"></dd>
     <dt>群組</dt><dd><input type="text" id="mGroup" value="${esc(m.group)}" placeholder="例：圖書館、電腦教室一" list="glist"> <button id="mSave">儲存</button>
       <datalist id="glist">${[...new Set(machines.map((x) => x.group).filter(Boolean))].map((g) => `<option value="${esc(g)}">`).join('')}</datalist></dd>
@@ -1171,7 +1249,7 @@ function renderInfo(d, s, m, inv, st) {
     <dt>印表機</dt><dd>${printers || '—'}</dd>`}
     <dt>網卡</dt><dd>${nics || '—'}</dd>
   </dl></div>
-  <div class="panel"><h3>安全狀態</h3><dl>
+  <div class="panel adm"><h3>安全狀態</h3><dl>
     ${U ? (sec.lastUpdate ? `<dt>上次安裝套件</dt><dd>${esc(sec.lastUpdate)}</dd>` : '') : `<dt>防毒</dt><dd>${av || '<span class="muted">—</span>'}</dd>
     <dt>防火牆</dt><dd>${sec.firewall == null ? '—' : (sec.firewall.length ? '<span class="tag ok">開啟（' + sec.firewall.map(esc).join('、') + '）</span>' : '<span class="tag fail">全部關閉</span>')}</dd>
     <dt>BitLocker</dt><dd>${sec.bitlocker ? (sec.bitlocker === 'On' ? '<span class="tag ok">已加密</span>' : '<span class="muted">' + esc(sec.bitlocker) + '</span>') : '—'}</dd>
@@ -1180,7 +1258,7 @@ function renderInfo(d, s, m, inv, st) {
     <dt>可更新軟體</dt><dd>${wgHtml}</dd>`}
     <dt>管理員帳號</dt><dd>${(sec.admins && sec.admins.length) ? sec.admins.map((a) => esc(a.replace(/^.*\\/, ''))).join('、') : '—'}</dd>
   </dl></div>
-  <div class="panel"><h3>已安裝軟體 <span class="muted">(${sw.length})</span></h3>
+  <div class="panel adm"><h3>已安裝軟體 <span class="muted">(${sw.length})</span></h3>
     ${sw.length ? `<details id="swDet" ${swOpen ? 'open' : ''}><summary>展開清單</summary><input type="search" id="swQ" placeholder="搜尋軟體" value="${esc(swFind)}" style="width:100%;margin:10px 0"><table id="swTbl"><tr><th>名稱</th><th>版本</th><th>發行者</th><th></th></tr>${sw.map((x) => `<tr data-sn="${esc(x.n)}"><td>${esc(x.n)}</td><td>${esc(x.v)}</td><td class="muted">${esc(x.pub)}</td><td>${U ? '' : swBtn(m.id, x.n)}</td></tr>`).join('')}</table></details>` : '<p class="muted">尚未盤點</p>'}
   </div>
   <div class="panel"><dl>
@@ -1189,7 +1267,7 @@ function renderInfo(d, s, m, inv, st) {
     <dt>程式版本</dt><dd>${esc(m.agentVer) || '—'}</dd>
     <dt>識別碼</dt><dd><code>${esc(m.id)}</code></dd>
   </dl>
-  <p><button class="danger" id="mDel">從清單移除這台</button> <span class="muted">電腦如果還裝著程式，下次回報又會出現。</span></p></div>`;
+  <p class="adm"><button class="danger" id="mDel">從清單移除這台</button> <span class="muted">電腦如果還裝著程式，下次回報又會出現。</span></p></div>`;
   $('#mSave').onclick = async () => { await api('/api/meta', { id: cur, label: $('#mLabel').value, group: $('#mGroup').value }); toast('已儲存'); document.activeElement.blur(); refresh(); loadDrawer(); };
   $('#mDel').onclick = async () => { if (!confirm('確定從清單移除？')) return; await api('/api/delete', { id: cur }); closeDrawer(); refresh(); };
 }
@@ -1201,7 +1279,7 @@ function renderProcs() {
     .sort((a, b) => b.m - a.m);
   $('#pAt').textContent = L.procsAt ? `${list.length} 個 · 更新於 ${ago(L.procsAt)}` : '等待電腦回報…';
   $('#pBody').innerHTML = list.map((p) => `<tr><td title="${esc(p.n)}">${esc(p.n)}</td><td>${p.p}</td><td>${esc((p.u || '').replace(/^.*\\/, ''))}</td><td class="num">${(+p.m || 0).toFixed(1)} MB</td><td class="num">${(+p.c || 0).toFixed(1)}</td>
-    <td><button class="danger" data-kill="${p.p}" data-n="${esc(p.n)}">結束</button> <button data-bl="${esc(p.n)}">加入黑名單</button></td></tr>`).join('') ||
+    <td><button class="danger" data-kill="${p.p}" data-n="${esc(p.n)}">結束</button> <button class="adm" data-bl="${esc(p.n)}">加入黑名單</button></td></tr>`).join('') ||
     '<tr><td colspan="6" class="muted">沒有資料</td></tr>';
   const conns = curData.live.conns || [];
   $('#cBody').innerHTML = conns.map((c) => `<tr><td>${esc(c.proc)}</td><td>${c.pid}</td><td><code>${esc(c.remote)}</code></td></tr>`).join('') ||
@@ -1746,7 +1824,7 @@ $('#clsSave').onclick = async () => {
   const n = prompt('常用清單上要顯示的名稱：', t.replace(/^https?:\/\//, '').replace(/^.*\\/, '').replace(/\.(exe|lnk)$/i, '')); if (!n || !n.trim()) return;
   try { await clsSaveApps([...clsApps, { name: n, target: t, args: $('#clsArgs').value.trim() }]); } catch (e) { toast('失敗：' + e.message); }
 };
-function renderClsApps() { $('#clsApps').innerHTML = clsApps.length ? clsApps.map((a, i) => `<span class="clsapp"><button data-ca="${i}" title="${esc(a.target)}">${esc(a.name)}</button><button data-cx="${i}" aria-label="從常用清單移除">✕</button></span>`).join('') : '<span class="muted">常用的軟體存起來後會出現在這裡，按一下就能打開</span>'; }
+function renderClsApps() { $('#clsApps').innerHTML = clsApps.length ? clsApps.map((a, i) => `<span class="clsapp"><button data-ca="${i}" title="${esc(a.target)}">${esc(a.name)}</button><button class="adm" data-cx="${i}" aria-label="從常用清單移除">✕</button></span>`).join('') : (ME && ME.role !== 'admin' ? '<span class="muted">管理員加進常用清單的軟體會出現在這裡</span>' : '') || '<span class="muted">常用的軟體存起來後會出現在這裡，按一下就能打開</span>'; }
 $('#clsApps').onclick = async (e) => {
   const a = e.target.closest('[data-ca]'), x = e.target.closest('[data-cx]');
   if (a) return clsOpenApp(clsApps[+a.dataset.ca]);
@@ -2196,20 +2274,6 @@ async function loadSetup() {
     <pre>powershell -ExecutionPolicy Bypass -File .\\install.ps1 -Server ${esc(url)} -Key ${esc(s.agentKey)}</pre>
     <p class="muted">金鑰在伺服器的 <code>data\\config.json</code>。金鑰外流的話，別人可以假冒學生電腦回報，但不能對電腦下指令。</p>
   </div>
-  <div class="panel"><h3>變更管理密碼</h3>
-    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-      <input type="password" id="pwOld" placeholder="目前的密碼" style="width:150px">
-      <input type="text" id="pwNew" placeholder="新密碼（自己打，至少 5 字）" style="width:200px">
-      <button class="pri" id="pwSave">變更</button><span class="muted" id="pwMsg"></span>
-    </div>
-    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">
-      <span class="muted">或產生亂數密碼：</span>
-      <select id="pwLen"><option>5</option><option>8</option><option selected>12</option><option>16</option><option>20</option></select>
-      <button id="pwGen">產生</button>
-      <span class="muted">(產生後會填進上面新密碼欄，按「變更」才會套用)</span>
-    </div>
-    <p class="muted">新密碼可以自己打,或選長度產生亂數(去掉容易看錯的 0 O 1 l I)。密碼以雜湊方式儲存,<code>config.json</code> 裡看不到明碼。變更後其他裝置要重新登入。</p>
-  </div>
   <div class="panel"><h3>線上更版（GitHub 自動更新）</h3>
     <div id="updBox" style="margin-bottom:10px">
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
@@ -2391,19 +2455,6 @@ async function loadSetup() {
     } catch (err) { $('#vncUpMsg').textContent = '失敗：' + err.message; }
     e.target.value = '';
   };
-  $('#pwGen').onclick = () => {
-    const n = +$('#pwLen').value;
-    const cs = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const a = new Uint32Array(n); crypto.getRandomValues(a);
-    $('#pwNew').value = [...a].map((x) => cs[x % cs.length]).join('');
-    $('#pwMsg').textContent = '已產生,記下來再按「變更」';
-  };
-  $('#pwSave').onclick = async () => {
-    if (!$('#pwOld').value || !$('#pwNew').value) { $('#pwMsg').textContent = '請填目前密碼和新密碼'; return; }
-    if ($('#pwNew').value.length < 5) { $('#pwMsg').textContent = '新密碼至少 5 個字'; return; }
-    try { await api('/api/password', { old: $('#pwOld').value, new: $('#pwNew').value }); $('#pwMsg').textContent = '已變更，請用新密碼重新登入'; $('#pwOld').value = ''; $('#pwNew').value = ''; }
-    catch (e) { $('#pwMsg').textContent = '失敗：' + e.message; }
-  };
   $('#vncGen').onclick = () => {
     const cs = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const a = new Uint32Array(8); crypto.getRandomValues(a);
@@ -2418,9 +2469,100 @@ async function loadSetup() {
   };
 }
 
+// ---------- 我的帳號 ----------
+async function loadMine() {
+  ME = await api('/api/me');
+  $('#meName').textContent = ME.name; $('#meInfo').textContent = `帳號 ${ME.u} · ${ME.role === 'admin' ? '管理員，可以操作全部電腦' : '老師，教室：' + (ME.groups.join('、') || '還沒指定，請找管理員')}`;
+  const off = Math.abs(ME.now - Date.now()) > 60000 ? `<p style="color:var(--bad)">伺服器的時間和這台電腦差了 ${Math.round(Math.abs(ME.now - Date.now()) / 60000)} 分鐘。請先把時間調準，不然驗證碼會一直錯。</p>` : '';
+  $('#meTotp').innerHTML = off + (ME.totp ? `<p><span class="tag ok">已開啟</span>　備用碼還剩 ${ME.codes} 組${ME.codes < 3 ? '，快用完了，請關閉後重新開啟來換一批' : ''}</p>
+    <div class="acform"><label>目前的密碼<input type="password" id="tpPw" autocomplete="current-password"></label><div><button class="danger" id="tpOff">關閉驗證碼</button></div></div>`
+    : `<p class="muted" style="margin-top:0">開啟後，登入除了密碼，還要輸入手機上的 6 位數字。密碼被別人知道也進不來。</p><button class="pri" id="tpNew">開啟</button><div id="tpBox"></div>`);
+}
+$('#pwGen').onclick = () => {
+  const cs = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', a = new Uint32Array(+$('#pwLen').value); crypto.getRandomValues(a);
+  $('#pwNew').value = [...a].map((x) => cs[x % cs.length]).join(''); $('#pwMsg').textContent = '已產生，請先記下來再按「變更」';
+};
+$('#pwSave').onclick = async () => {
+  if (!$('#pwOld').value || $('#pwNew').value.length < 8) { $('#pwMsg').textContent = '請填目前的密碼，新密碼至少 8 個字'; return; }
+  try { await api('/api/password', { old: $('#pwOld').value, new: $('#pwNew').value }); $('#pwMsg').textContent = '已變更，下次請用新密碼登入'; $('#pwOld').value = $('#pwNew').value = ''; } catch (e) { $('#pwMsg').textContent = '失敗：' + e.message; }
+};
+$('#meOut').onclick = async () => { try { await api('/api/me/logout-others', {}); toast('其他地方都登出了'); } catch (e) { toast('失敗：' + e.message); } };
+$('#meTotp').onclick = async (e) => {
+  try {
+    if (e.target.id === 'tpNew') {
+      const x = await api('/api/me/totp-new', {});
+      $('#tpNew').hidden = true;
+      $('#tpBox').innerHTML = `<ol><li>手機安裝 Google Authenticator 或 Microsoft Authenticator，掃這個 QR 碼：<div class="qr" style="margin:10px 0">${x.svg}</div><details><summary class="muted">不能掃的話，手動輸入金鑰</summary><div class="pwshow" style="font-size:15px">${esc(x.key.replace(/(.{4})/g, '$1 ').trim())}</div></details></li><li>輸入手機上顯示的數字：</li></ol>
+        <div class="acform"><label>6 位數驗證碼<input type="text" id="tpCode" inputmode="numeric" autocomplete="one-time-code"></label><label>目前的密碼<input type="password" id="tpPw" autocomplete="current-password"></label><div><button class="pri" id="tpOn">完成</button></div></div>`;
+      $('#tpCode').focus();
+    }
+    if (e.target.id === 'tpOn') {
+      const x = await api('/api/me/totp-on', { code: $('#tpCode').value, password: $('#tpPw').value });
+      $('#meTotp').innerHTML = `<p><span class="tag ok">已開啟</span></p><p>這是 8 組備用碼，手機不見時可以代替驗證碼，每組只能用一次。<b>離開這頁就看不到了，請先抄下來收好。</b></p><div class="codes">${x.codes.map((c) => `<span>${esc(c)}</span>`).join('')}</div><button id="tpCopy">複製</button> <button class="pri" id="tpDone">我抄好了</button>`;
+      $('#meTotp').dataset.codes = x.codes.join('\n');
+    }
+    if (e.target.id === 'tpCopy') copyText($('#meTotp').dataset.codes);
+    if (e.target.id === 'tpDone') { delete $('#meTotp').dataset.codes; loadMine(); }
+    if (e.target.id === 'tpOff') { await api('/api/me/totp-off', { password: $('#tpPw').value }); toast('已關閉驗證碼'); loadMine(); }
+  } catch (err) { toast('失敗：' + err.message); }
+};
+
+// ---------- 帳號管理 ----------
+let acData = null;
+async function loadAcct() {
+  acData = await api('/api/accounts');
+  $('#acList').innerHTML = `<div class="mtbl"><table><tr><th>帳號</th><th>姓名</th><th>身分</th><th>教室</th><th>上次登入</th><th>狀態</th><th></th></tr>${acData.list.map((a) => { const self = a.u === acData.me; return `<tr data-u="${esc(a.u)}">
+    <td><b>${esc(a.u)}</b></td><td>${esc(a.name)}</td><td>${a.role === 'admin' ? '管理員' : '老師'}</td><td>${a.role === 'admin' ? '全部' : a.groups.map(esc).join('、') || '<span class="tag warn">還沒指定</span>'}</td>
+    <td>${a.last ? ago(a.last) : '還沒登入過'}</td><td>${a.off ? '<span class="tag fail">已停用</span>' : a.must ? '<span class="tag warn">等他改密碼</span>' : a.on ? '<span class="tag ok">登入中</span>' : '<span class="tag">啟用</span>'}${a.totp ? ' <span class="tag ok">驗證碼</span>' : ''}</td>
+    <td><button class="mini" data-ac="edit">修改</button>${self || a.main ? '' : ` <button class="mini" data-ac="reset">重設密碼</button>`}${a.totp && !self ? ' <button class="mini" data-ac="totp">關閉驗證碼</button>' : ''}${self || a.main ? '' : ` <button class="mini ${a.off ? '' : 'danger'}" data-ac="off">${a.off ? '啟用' : '停用'}</button> <button class="mini danger" data-ac="del">刪除</button>`}</td></tr>`; }).join('')}</table></div>`;
+}
+function acForm(a) {
+  const gs = [...new Set([...acData.groups, ...(a ? a.groups : [])])], box = $('#acEdit');
+  box.innerHTML = `<h3>${a ? `修改 ${esc(a.u)}` : '新增帳號'}</h3><div class="acform">
+    ${a ? '' : '<label>帳號（小寫英文或數字，例：wang）<input type="text" id="acU" maxlength="30" autocapitalize="none" spellcheck="false" autocomplete="off"></label>'}
+    <label>姓名<input type="text" id="acN" maxlength="30" value="${esc(a ? a.name : '')}" autocomplete="off"></label>
+    <label>身分<select id="acR" ${a && (a.main || a.u === acData.me) ? 'disabled' : ''}><option value="teacher">老師</option><option value="admin" ${a && a.role === 'admin' ? 'selected' : ''}>管理員（可以操作全部電腦和設定）</option></select></label>
+    <div id="acGB"><div class="muted" style="margin-bottom:6px">可以管哪幾間教室</div><div class="acgs">${gs.map((g) => `<button type="button" class="chip ${a && a.groups.includes(g) ? 'on' : ''}" aria-pressed="${!!(a && a.groups.includes(g))}" data-acg="${esc(g)}">${esc(g)}</button>`).join('') || '<span class="muted">還沒有教室。請先到「電腦」頁把電腦設定群組。</span>'}</div></div>
+    <div class="clsrow"><button class="pri" id="acSave">${a ? '儲存' : '新增'}</button><button id="acNo">取消</button><span id="acMsg" style="color:var(--bad)"></span></div></div>`;
+  const sync = () => { $('#acGB').hidden = $('#acR').value === 'admin'; }; sync(); $('#acR').onchange = sync;
+  $('#acNo').onclick = () => { box.hidden = true; };
+  $('#acSave').onclick = async () => {
+    const b = { u: a ? a.u : $('#acU').value.trim().toLowerCase(), name: $('#acN').value, role: $('#acR').value, groups: $$('#acGB .on').map((x) => x.dataset.acg), isNew: !a };
+    try { const x = await api('/api/accounts/save', b); if (x.password) acShow(b.u, x.password); else { box.hidden = true; toast('已儲存'); } loadAcct(); } catch (e) { $('#acMsg').textContent = e.message; }
+  };
+  box.hidden = false; (a ? $('#acN') : $('#acU')).focus(); box.scrollIntoView({ block: 'nearest' });
+}
+function acShow(u, pw) {
+  const box = $('#acEdit');
+  box.innerHTML = `<h3>${esc(u)} 的臨時密碼</h3><div class="pwshow">${esc(pw)}</div><p class="muted">只會顯示這一次。請交給本人，他第一次登入時會被要求改成自己的密碼。</p><button id="acCopy">複製</button> <button class="pri" id="acOk">好了</button>`;
+  $('#acCopy').onclick = () => copyText(pw); $('#acOk').onclick = () => { box.innerHTML = ''; box.hidden = true; }; box.hidden = false; box.scrollIntoView({ block: 'nearest' });
+}
+$('#acAdd').onclick = () => acData && acForm(null);
+$('#acEdit').addEventListener('click', (e) => { const b = e.target.closest('[data-acg]'); if (b) b.setAttribute('aria-pressed', b.classList.toggle('on')); });
+$('#acList').onclick = async (e) => {
+  const b = e.target.closest('[data-ac]'); if (!b) return; const u = b.closest('tr').dataset.u, a = acData.list.find((x) => x.u === u), k = b.dataset.ac;
+  if (k === 'edit') return acForm(a);
+  const ask = { reset: `重設「${a.name}」的密碼？\n他會馬上被登出，要用新的臨時密碼登入。`, totp: `關閉「${a.name}」的手機驗證碼？\n請先確認真的是本人手機不見。`, off: a.off ? '' : `停用「${a.name}」？\n他會馬上被登出，之後不能登入。`, del: `刪除「${a.name}」的帳號？\n以前的操作紀錄會留著。` }[k];
+  if (ask && !confirm(ask)) return;
+  try { const x = await api('/api/accounts/' + { reset: 'reset', totp: 'totp-off', off: 'off', del: 'delete' }[k], { u, off: !a.off }); if (x.password) acShow(u, x.password); else toast('完成'); loadAcct(); } catch (err) { toast('失敗：' + err.message); }
+};
+
+// ---------- 操作紀錄 ----------
+const auQs = () => new URLSearchParams({ u: $('#auU').value, from: $('#auFrom').value, to: $('#auTo').value, q: $('#auQ').value.trim() });
+async function loadAudit() {
+  const x = await api('/api/audit?' + auQs()), sel = $('#auU').value;
+  $('#auU').innerHTML = '<option value="">所有人</option>' + [...new Set([...x.users, sel].filter(Boolean))].map((u) => `<option ${u === sel ? 'selected' : ''}>${esc(u)}</option>`).join('');
+  $('#auList').innerHTML = x.list.length ? `<table><tr><th>時間</th><th>誰</th><th>做了什麼</th><th>電腦</th><th>結果</th><th>來源 IP</th></tr>${x.list.map((r) => { const p = r.pcs || []; return `<tr><td style="white-space:nowrap">${fmtT(r.at)}</td><td title="${esc(r.u)}">${esc(r.name || r.u)}</td><td>${esc(r.act)}${r.info ? `<br><span class="muted">${esc(r.info)}</span>` : ''}</td>
+    <td>${p.length > 4 ? `<details><summary>${p.length} 台</summary>${p.map(esc).join('、')}</details>` : p.map(esc).join('、')}</td><td>${r.ok ? '<span class="tag ok">成功</span>' : `<span class="tag fail">沒成功</span><br><span class="muted">${esc(r.err)}</span>`}</td><td>${esc(r.ip)}</td></tr>`; }).join('')}</table>` : '<div class="empty">沒有符合的紀錄</div>';
+  $('#auNote').textContent = `${x.more ? '只顯示最近 500 筆，可以縮小日期或匯出。' : ''}保留 365 天。自動截圖和重複被擋的動作，10 分鐘內只記一次。`;
+}
+for (const id of ['#auU', '#auFrom', '#auTo']) $(id).onchange = () => loadAudit().catch((e) => toast(e.message));
+$('#auQ').oninput = () => { clearTimeout(loadAudit.t); loadAudit.t = setTimeout(() => loadAudit().catch((e) => toast(e.message)), 300); };
+$('#auCsv').onclick = () => { location.href = '/api/audit.csv?' + auQs(); };
+
 // ---------- 定時更新 ----------
-setInterval(() => { if (!$('#login').hidden) return; refresh(); if (cur) loadDrawer(); }, 2000);
-refresh();
+setInterval(() => { if (!$('#login').hidden || !ME) return; refresh(); if (cur) loadDrawer(); }, 2000);
+enter().catch(() => {});
 </script>
 </body>
 </html>
