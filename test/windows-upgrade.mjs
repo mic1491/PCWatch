@@ -34,6 +34,7 @@ try {
     ok('自動建立伺服器看守', await until(60, () => task('PCWatch Server Watch')));
     await sleep(20000); ok('學生端沒有自己跟著更新', (await api('/api/machine?id=' + id)).machine.agentVer === OV);
     await api('/api/rollout/settings', { trial: [id] }); ok('選為試用電腦後才更新', await until(150, async () => { const s = (await ro()).trial[0]; return s.done && s.online; }), tail(PD + '\\agent.log'));
+    ok('舊的托盤排程改成不顯示視窗', await until(40, () => /conhost\.exe --headless/.test(ps("(Get-ScheduledTask 'PCWatch Tray').Actions[0] | ForEach-Object { \"$($_.Execute) $($_.Arguments)\" }").o)), tail(PD + '\\agent.log'));
     ok('更新後有自動退回的功能', await until(120, async () => task('PCWatch Guard') && (await ro()).trial[0].guard), tail(PD + '\\agent.log'));
     await api('/api/rollout/test', { id }); ok('升級上來的電腦，壞版本也會自己退回', (await until(120, async () => !(await me()).online)) && (await until(18 * 60, async () => (await ro()).trial[0].test.st === 'ok')), tail(PD + '\\agent.log'));
   }

@@ -609,6 +609,7 @@ $script:trayUserSince = Get-Date
 $script:traySeenAlive = $false
 $script:trayRestartAt = [datetime]::MinValue
 $script:traySilentTries = 0
+$script:trayDeaths = @()
 
 function Restart-Tray {
     try { Start-ScheduledTask -TaskName 'PCWatch Tray' -ErrorAction Stop } catch { Write-Log "重開托盤失敗：$($_.Exception.Message)" }
@@ -676,7 +677,10 @@ function Watch-Tray($events) {
         # 原本有在跑，現在不見了：被關掉
         [void]$events.Add(@{ kind = 'tray'; user = $user })
         $script:traySeenAlive = $false
-        Restart-Tray
+        # 一小時內最多重開 3 次。一直被關掉或被防毒擋掉時，不要沒完沒了地重開
+        $script:trayDeaths = @($script:trayDeaths | Where-Object { ($now - $_).TotalMinutes -lt 60 }) + $now
+        if ($script:trayDeaths.Count -le 3) { Restart-Tray }
+        elseif ($script:trayDeaths.Count -eq 4) { Write-Log '托盤一小時內已經不見 4 次，先不重開（可能被防毒擋掉）'; $script:traySilentTries = 3 }
     } elseif (($now - $script:trayUserSince).TotalSeconds -gt 60 -and $script:traySilentTries -lt 3) {
         # 登入超過一分鐘還沒出現：安靜補開
         $script:traySilentTries++
@@ -1163,11 +1167,26 @@ function Ensure-AgentTask {
     } catch { Write-Log "加上自動檢查啟動失敗：$($_.Exception.Message)" }
 }
 
+# 舊的安裝用 powershell.exe 直接開托盤，在 Windows 11 會留下黑色視窗。改由 conhost 開，不顯示視窗
+function Ensure-TrayTask {
+    try {
+        $t = Get-ScheduledTask -TaskName 'PCWatch Tray' -ErrorAction Stop
+        if ([string]$t.Actions[0].Execute -like '*conhost*') { return }
+        $b = if ([Environment]::OSVersion.Version.Build -ge 17763) { '--headless ' } else { '' }
+        $a = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument "${b}powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$TrayFile`""
+        Set-ScheduledTask -TaskName 'PCWatch Tray' -Action $a -ErrorAction Stop | Out-Null
+        Stop-ScheduledTask -TaskName 'PCWatch Tray' -ErrorAction SilentlyContinue
+        Start-ScheduledTask -TaskName 'PCWatch Tray' -ErrorAction SilentlyContinue
+        Write-Log '托盤改為不顯示視窗'
+    } catch { Write-Log "調整托盤排程失敗：$($_.Exception.Message)" }
+}
+
 # ---------- 主迴圈 ----------
 Write-Log "啟動，伺服器 $Server"
 New-Item -ItemType Directory -Force -Path $UpdDir -ErrorAction SilentlyContinue | Out-Null
 Remove-Item (Join-Path $Base 'tray.ps1') -Force -ErrorAction SilentlyContinue   # 0.9.33 以前更新時放錯位置的
 Ensure-AgentTask
+Ensure-TrayTask
 Register-LockTask
 Ensure-UvncConfig
 $id = Get-MachineId

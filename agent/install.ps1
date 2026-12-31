@@ -91,7 +91,9 @@ Copy-Item -Path (Join-Path $PSScriptRoot 'tray.ps1') -Destination $trayDir -Forc
 & icacls.exe (Join-Path $trayDir 'inbox') /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
 
 $usersGroup = (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-545').Translate([Security.Principal.NTAccount]).Value
-$ta = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$trayDir\tray.ps1`""
+# 用 conhost 開，不要用預設的「終端機」：Windows 11 的終端機不理會 -WindowStyle Hidden，會留下黑色視窗
+$noWin = if ([Environment]::OSVersion.Version.Build -ge 17763) { '--headless ' } else { '' }
+$ta = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument "${noWin}powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$trayDir\tray.ps1`""
 $tt = New-ScheduledTaskTrigger -AtLogOn
 $tp = New-ScheduledTaskPrincipal -GroupId $usersGroup -RunLevel Limited
 $ts = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances Parallel

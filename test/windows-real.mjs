@@ -29,6 +29,15 @@ try {
   let m = await me(); const id = m.id; ok('看得到系統版本、硬碟、IP', !!(m.os && m.c && m.ip), JSON.stringify(m));
   ok('建立學生端看守排程', await until(90, async () => task('PCWatch Guard') && (await until(1, async () => (await api('/api/machine?id=' + id)).machine.guard))), tail(PD + '\\agent.log'));
 
+  // ---------- 托盤不能留下黑色視窗 ----------
+  const trayAct = () => ps("(Get-ScheduledTask 'PCWatch Tray').Actions[0] | ForEach-Object { \"$($_.Execute) $($_.Arguments)\" }").o.trim();
+  ok('新安裝的托盤用 conhost 開', /conhost\.exe --headless powershell\.exe/.test(trayAct()), trayAct());
+  // 用同一種方式開一支程式：要真的跑起來、沒有視窗、停止排程時跟著結束
+  fs.writeFileSync(W + '\\h.ps1', `\ufeffwhile ($true) { Set-Content '${W}\\h.txt' ([Diagnostics.Process]::GetCurrentProcess().MainWindowHandle.ToString() + ' ' + $PID); Start-Sleep 1 }`);
+  ps(`Register-ScheduledTask -TaskName 'pcwh' -Action (New-ScheduledTaskAction -Execute "$env:SystemRoot\\System32\\conhost.exe" -Argument '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${W}\\h.ps1"') -Principal (New-ScheduledTaskPrincipal -UserId SYSTEM) -Force | Out-Null; Start-ScheduledTask pcwh`);
+  const hv = await until(30, () => fs.existsSync(W + '\\h.txt') && fs.readFileSync(W + '\\h.txt', 'utf8').trim()); ok('conhost 開得起來，而且沒有視窗', /^0 \d+$/.test(hv || ''), String(hv));
+  const hp = (hv || '0 0').split(' ')[1]; ps('Stop-ScheduledTask pcwh; Start-Sleep 4'); ok('停止排程時程式跟著結束', ps(`if (Get-Process -Id ${hp} -ErrorAction SilentlyContinue) { 'yes' } else { 'no' }`).o.trim() === 'no'); ps('Unregister-ScheduledTask pcwh -Confirm:$false');
+
   // ---------- 更新 ----------
   fs.writeFileSync(dist, '9.0.1\r\n2026-01-01\r\n'); await sleep(15000);
   ok('沒選試用電腦：不更新', (await api('/api/machine?id=' + id)).machine.agentVer === VER);

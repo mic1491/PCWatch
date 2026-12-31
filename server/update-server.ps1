@@ -74,6 +74,11 @@ function Restart-Tray {
     if (Get-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue) {
         Stop-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 500
+        # 舊的安裝會在 Windows 11 留下黑色視窗，換成 conhost
+        try {
+            $b = if ([Environment]::OSVersion.Version.Build -ge 17763) { '--headless ' } else { '' }
+            if ((Get-ScheduledTask -TaskName 'PCWatch Server Tray').Actions[0].Execute -notlike '*conhost*') { Set-ScheduledTask -TaskName 'PCWatch Server Tray' -Action (New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument "${b}powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$serverDir\tray.ps1`"") | Out-Null }
+        } catch { Log "調整托盤排程失敗：$($_.Exception.Message)" }
         Start-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
     }
 }
