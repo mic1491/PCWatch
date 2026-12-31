@@ -97,6 +97,8 @@ $ta = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -A
 $tt = New-ScheduledTaskTrigger -AtLogOn
 $tp = New-ScheduledTaskPrincipal -GroupId $usersGroup -RunLevel Limited
 $ts = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances Parallel
+Stop-ScheduledTask -TaskName 'PCWatch Tray' -ErrorAction SilentlyContinue   # 重新安裝時，舊的要先關掉
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*PCWatchTray\tray.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Register-ScheduledTask -TaskName 'PCWatch Tray' -Action $ta -Trigger $tt -Principal $tp -Settings $ts -Force | Out-Null
 Start-ScheduledTask -TaskName 'PCWatch Tray'   # 目前登入的人馬上就看得到圖示
 

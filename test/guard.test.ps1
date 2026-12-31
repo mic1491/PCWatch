@@ -70,6 +70,7 @@ function Run-Update([string]$ver, [string]$srv, [string]$extra = '') {
 `$Base = '$B'; `$UpdDir = '$U'; `$TrayFile = '$TD/tray.ps1'; `$Server = '$srv'; `$Key = '$Key'; `$AgentVer = 'v1'; `$script:jobs = @{}
 `$script:updatedTo = ''; `$script:lastUpdateTry = [datetime]::MinValue; `$script:beatAt = [datetime]::MinValue; `$script:confirmed = `$false
 function Write-Log(`$t) { Write-Output "LOG `$t" }
+function Stop-Tray { }
 function Start-Process { Write-Output 'RESTART' }
 function Start-Sleep { }
 $code

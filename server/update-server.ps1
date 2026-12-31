@@ -73,6 +73,7 @@ function Start-Server { Start-ScheduledTask -TaskName 'PCWatch Server' }
 function Restart-Tray {
     if (Get-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue) {
         Stop-ScheduledTask -TaskName 'PCWatch Server Tray' -ErrorAction SilentlyContinue
+        foreach ($x in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { ([string]$_.CommandLine).Contains("$serverDir\tray.ps1") })) { Stop-Process -Id $x.ProcessId -Force -ErrorAction SilentlyContinue }
         Start-Sleep -Milliseconds 500
         # 舊的安裝會在 Windows 11 留下黑色視窗，換成 conhost
         try {

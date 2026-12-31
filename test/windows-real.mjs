@@ -36,7 +36,12 @@ try {
   fs.writeFileSync(W + '\\h.ps1', `\ufeffwhile ($true) { Set-Content '${W}\\h.txt' ([Diagnostics.Process]::GetCurrentProcess().MainWindowHandle.ToString() + ' ' + $PID); Start-Sleep 1 }`);
   ps(`Register-ScheduledTask -TaskName 'pcwh' -Action (New-ScheduledTaskAction -Execute "$env:SystemRoot\\System32\\conhost.exe" -Argument '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${W}\\h.ps1"') -Principal (New-ScheduledTaskPrincipal -UserId SYSTEM) -Force | Out-Null; Start-ScheduledTask pcwh`);
   const hv = await until(30, () => fs.existsSync(W + '\\h.txt') && fs.readFileSync(W + '\\h.txt', 'utf8').trim()); ok('conhost 開得起來，而且沒有視窗', /^0 \d+$/.test(hv || ''), String(hv));
-  const hp = (hv || '0 0').split(' ')[1]; ps('Stop-ScheduledTask pcwh; Start-Sleep 4'); ok('停止排程時程式跟著結束', ps(`if (Get-Process -Id ${hp} -ErrorAction SilentlyContinue) { 'yes' } else { 'no' }`).o.trim() === 'no'); ps('Unregister-ScheduledTask pcwh -Confirm:$false');
+ps('Stop-ScheduledTask pcwh; Unregister-ScheduledTask pcwh -Confirm:$false'); ps(`Stop-Process -Id ${(hv || '0 0').split(' ')[1]} -Force`);
+  // 停止排程只會結束 conhost，所以 Stop-Tray 要自己把裡面的程式結束。用同樣路徑的假托盤驗證
+  const T = 'C:\\ProgramData\\PCWatchTray\\tray.ps1', real = fs.readFileSync(T), cnt = () => +ps("@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*PCWatchTray\\tr*ay.ps1*' -and $_.CommandLine -like '*-File*' }).Count").o.trim();
+  fs.writeFileSync(T, '\ufeffwhile ($true) { Start-Sleep 1 }'); spawnSync('schtasks', ['/create', '/tn', 'pcwt', '/sc', 'once', '/st', '00:00', '/ru', 'SYSTEM', '/f', '/tr', `conhost.exe --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${T}"`]); spawnSync('schtasks', ['/run', '/tn', 'pcwt']);
+  const n1 = await until(20, cnt); fs.writeFileSync(W + '\\s.ps1', '\ufeff$a=[Management.Automation.Language.Parser]::ParseFile("' + PD + '\\agent.ps1",[ref]$null,[ref]$null); Invoke-Expression $a.Find({param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq "Stop-Tray"},$true).Extent.Text; Stop-Tray');
+  const so = ps(`& '${W}\\s.ps1'`).o; await sleep(1500); ok('更新時舊的托盤會真的關掉', n1 === 1 && cnt() === 0, `開之前 ${n1}，關之後 ${cnt()} ${so}`); spawnSync('schtasks', ['/delete', '/tn', 'pcwt', '/f']); fs.writeFileSync(T, real);
 
   // ---------- 更新 ----------
   fs.writeFileSync(dist, '9.0.1\r\n2026-01-01\r\n'); await sleep(15000);

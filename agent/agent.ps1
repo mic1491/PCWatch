@@ -484,8 +484,9 @@ function Update-Self([string]$ver, [bool]$retry = $false) {
         if (Test-Path $TrayFile) { try { Copy-Item -LiteralPath (Join-Path $new 'tray.ps1') -Destination $TrayFile -Force -ErrorAction Stop } catch { Write-Log "更新托盤失敗：$($_.Exception.Message)" } }
         $script:updatedTo = $ver
         Write-Log "已更新到版本 $ver，準備重新啟動"
+        Stop-Tray
         # 用一個獨立程序重啟兩個排程工作（本程序隨即結束）
-        $restart = "Start-Sleep 2; Stop-ScheduledTask -TaskName 'PCWatch Agent' -EA SilentlyContinue; Start-ScheduledTask -TaskName 'PCWatch Agent' -EA SilentlyContinue; Stop-ScheduledTask -TaskName 'PCWatch Tray' -EA SilentlyContinue; Start-ScheduledTask -TaskName 'PCWatch Tray' -EA SilentlyContinue"
+        $restart = "Start-Sleep 2; Stop-ScheduledTask -TaskName 'PCWatch Agent' -EA SilentlyContinue; Start-ScheduledTask -TaskName 'PCWatch Agent' -EA SilentlyContinue; Start-ScheduledTask -TaskName 'PCWatch Tray' -EA SilentlyContinue"
         Start-Process powershell.exe -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-Command', $restart -WindowStyle Hidden
         Start-Sleep -Seconds 1
         exit 0
@@ -1167,6 +1168,11 @@ function Ensure-AgentTask {
     } catch { Write-Log "加上自動檢查啟動失敗：$($_.Exception.Message)" }
 }
 
+# 停止排程只會結束 conhost，裡面的托盤程式要另外結束，不然新的開不起來
+function Stop-Tray {
+    Stop-ScheduledTask -TaskName 'PCWatch Tray' -ErrorAction SilentlyContinue
+    foreach ($x in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*PCWatchTray\tray.ps1*' })) { Stop-Process -Id $x.ProcessId -Force -ErrorAction SilentlyContinue }
+}
 # 舊的安裝用 powershell.exe 直接開托盤，在 Windows 11 會留下黑色視窗。改由 conhost 開，不顯示視窗
 function Ensure-TrayTask {
     try {
@@ -1175,7 +1181,7 @@ function Ensure-TrayTask {
         $b = if ([Environment]::OSVersion.Version.Build -ge 17763) { '--headless ' } else { '' }
         $a = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument "${b}powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$TrayFile`""
         Set-ScheduledTask -TaskName 'PCWatch Tray' -Action $a -ErrorAction Stop | Out-Null
-        Stop-ScheduledTask -TaskName 'PCWatch Tray' -ErrorAction SilentlyContinue
+        Stop-Tray
         Start-ScheduledTask -TaskName 'PCWatch Tray' -ErrorAction SilentlyContinue
         Write-Log '托盤改為不顯示視窗'
     } catch { Write-Log "調整托盤排程失敗：$($_.Exception.Message)" }
