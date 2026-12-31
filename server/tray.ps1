@@ -52,7 +52,7 @@ $miRestart = New-Object System.Windows.Forms.ToolStripMenuItem '重新啟動伺�
 $miExit = New-Object System.Windows.Forms.ToolStripMenuItem '關閉這個圖示（伺服器照常執行）'
 $pcwVer = '—'
 try { $vf = Join-Path $Base 'agent-dist\version.txt'; if (Test-Path $vf) { $pcwVer = ((Get-Content $vf -TotalCount 1) -join '').Trim() } } catch {}
-$miVer = New-Object System.Windows.Forms.ToolStripMenuItem "PCWatch v$pcwVer · 開發者 Matt"
+$miVer = New-Object System.Windows.Forms.ToolStripMenuItem "PCWatch v$pcwVer · Matt@IT診療室"
 $miVer.Enabled = $false
 foreach ($i in @($miStatus, (New-Object System.Windows.Forms.ToolStripSeparator), $miOpen, $miCopy, $miRestart,
                  (New-Object System.Windows.Forms.ToolStripSeparator), $miVer, $miExit)) { [void]$menu.Items.Add($i) }

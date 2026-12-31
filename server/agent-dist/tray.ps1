@@ -92,7 +92,7 @@ $miTitle.Font = New-Object System.Drawing.Font $menu.Font, ([System.Drawing.Font
 $miStatus = New-Object System.Windows.Forms.ToolStripMenuItem '狀態：檢查中…'
 # 版本由電腦端寫在 status.json：學生讀不到 ProgramData\PCWatch 裡的 version.txt
 $miVer = New-Object System.Windows.Forms.ToolStripMenuItem 'PCWatch 版本：讀取中…'
-$miDev = New-Object System.Windows.Forms.ToolStripMenuItem '開發者：Matt'
+$miDev = New-Object System.Windows.Forms.ToolStripMenuItem '開發：Matt@IT診療室'
 $miHelp = New-Object System.Windows.Forms.ToolStripMenuItem '請求協助…'
 [void]$menu.Items.Add($miTitle)
 [void]$menu.Items.Add($miStatus)
