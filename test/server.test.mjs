@@ -129,6 +129,28 @@ test('遠端開機：封包、代送、沒開起來會說原因', async () => {
   await S.stop();
 });
 
+test('誰在吃記憶體：找元兇、給建議、不亂關', async () => {
+  const S = await startServer(), G = 1024, P = (n, m, c = 1, s = 1, v) => Array.from({ length: c }, (_, i) => ({ n, p: i + 1, s, m: m / c, v: v === undefined ? m / c : v / c, u: '' })), st = (pct, x = {}) => ({ memTotal: 8 * G, memUsed: 8 * G * pct / 100, uptimeH: 5, ...x });
+  const see = async (id, stat, procs, x = {}) => { await S.sync(id, { stat, procs, ...x }); return (await S.api('/api/machine?id=' + id)).mem; };
+  let d = await see('a', st(91), [...P('chrome', 3.5 * G, 30), ...P('svchost', 900, 60, 0), ...P('explorer', 150)]); assert.equal(d.level, 'bad'); assert.match(d.title, /Chrome.*3\.5 GB/); assert.equal(d.list[0].c, 30); assert.equal(d.list[0].close, true); assert.equal(d.list.find((x) => x.proc === 'svchost').close, false);
+  assert.equal((await S.api('/api/mem/close', { id: 'a', proc: 'chrome' })).ok, true); const c = (await S.sync('a')).cmds.find((x) => x.type === 'classclose'); assert.equal(c.args.target, 'chrome');
+  await assert.rejects(S.api('/api/mem/close', { id: 'a', proc: 'svchost' })); await assert.rejects(S.api('/api/mem/close', { id: 'a', proc: 'nothere' }));
+  d = await see('b', st(92, { pool: 3500 }), [...P('chrome', 900, 9), ...P('svchost', 800, 60, 0)]); assert.match(d.title, /驅動程式/); assert.equal(d.restart, true);
+  d = await see('c', { memTotal: 3900, memUsed: 3600, uptimeH: 200 }, [...P('msedge', 500, 9), ...P('svchost', 600, 60, 0)]); assert.match(d.title, /記憶體太少/); assert.ok(d.notes.some((x) => /8 天沒有重新開機/.test(x)));
+  d = await see('d', st(91), [...P('MsMpEng', 2.5 * G, 1, 0)]); assert.match(d.title, /防毒/); assert.equal(d.list[0].close, false);
+  d = await see('e', st(50), P('chrome', 3 * G, 9)); assert.equal(d.title, '記憶體正常'); assert.equal((await see('f', st(91), P('chrome', 6 * G, 20, 1, 2 * G))).list[0].mb, 2 * G);
+  await S.stop();
+  // 趨勢與警示：直接推時間
+  const state = { machines: { m: { id: 'm', name: 'M', lastSeen: 0 } } }, live = new Map([['m', {}]]), al = []; const M = require(path.join(ROOT, 'server/memcheck.js'))({ state, live, onlineMs: 1, addAlert: (...a) => al.push(a), str: (x) => String(x || ''), touch() {}, enqueue() {}, send() {}, readJson() {}, logEvent() {} });
+  const real = Date.now; let t = real(); Date.now = () => t;
+  try {
+    const go = (pct, mb) => { const b = { stat: st(pct), procs: [...P('foo', mb), ...P('chrome', 1500, 9)] }; Object.assign(live.get('m'), { stat: b.stat, procs: b.procs, procsAt: t }); M.onSync(state.machines.m, b); };
+    for (let i = 0; i < 36; i++) { go(70, 700 + i * 60); t += 300000; } go(91, 2900); d = M.diagnose(state.machines.m); assert.ok(d.list[0].leak > 1500); assert.match(d.list[0].why, /越用越多/); assert.equal(al.length, 0, '還沒滿 10 分鐘');
+    t += 660000; go(91, 2900); assert.equal(al.length, 1); assert.match(al[0][2], /foo/); t += 660000; go(91, 2900); assert.equal(al.length, 1, '6 小時內不重複');
+    t += 7 * 3600000; state.machines.m.memMute = true; go(91, 2900); t += 660000; go(91, 2900); assert.equal(al.length, 1, '關掉警示'); assert.equal(M.diagnose(state.machines.m).list[0].leak, 0, '關機過就重新記');
+  } finally { Date.now = real; }
+});
+
 test('自動更新預設關閉，之後照管理者的選擇', async () => {
   const S = await startServer({ config: { autoUpdate: true, autoUpdateAsk: undefined } }); assert.equal((await S.api('/api/update')).autoUpdate, false);
   await S.api('/api/update/settings', { autoUpdate: true }); await S.stop();

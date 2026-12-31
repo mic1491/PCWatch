@@ -16,6 +16,9 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+.memh{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}.memh b{font-size:24px}.memh .tag{align-self:center}
+.memv1{font-size:16px;font-weight:700;margin:6px 0}.memn{margin:6px 0;line-height:1.6}
+.memr{padding:10px 0;border-top:1px solid var(--line)}.memt{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:5px}.memv{margin-left:auto;font-variant-numeric:tabular-nums}.memw{font-size:13.5px;color:var(--sub);margin:6px 0;line-height:1.6}
 .hlv{display:flex;align-items:center;gap:14px;margin-bottom:14px}
 .hlv b{font-size:17px}.hlv .tag{flex:none;white-space:nowrap}
 .hocharts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px 26px;margin-bottom:8px}
@@ -1081,6 +1084,37 @@ function bigShot(src, cap) {
 function closeBig() { $('#shotShade').classList.remove('show'); $('#shotBig').classList.remove('show'); $('#shotBigImg').src = ''; }
 $('#shotShade').onclick = closeBig;
 $('#shotBigImg').onclick = closeBig;
+// 誰在吃記憶體：只給建議，按了才會做
+let memOpen = false;
+const memGB = (mb) => (mb / 1024).toFixed(1) + ' GB';
+function memPanel(x) {
+  if (!x) return '';
+  const head = `<div class="memh"><b>${x.pct}%</b><span>${memGB(x.used)}／${memGB(x.total)}</span><span class="tag ${x.level === 'ok' ? 'ok' : x.level === 'bad' ? 'fail' : 'warn'}">${x.level === 'ok' ? '正常' : x.level === 'bad' ? '快滿了' : '偏高'}</span></div>`;
+  const kind = { doc: '<span class="tag warn">可能有沒存的檔案</span>', sys: '<span class="tag">系統</span>', av: '<span class="tag">防毒</span>', self: '<span class="tag">PCWatch</span>', game: '<span class="tag warn">遊戲</span>' };
+  const row = (p) => `<div class="memr"><div class="memt"><b>${esc(p.name)}</b>${p.c > 1 ? `<span class="muted">${p.c} 個</span>` : ''}${kind[p.kind] || ''}${p.leak ? '<span class="tag fail">越用越多</span>' : ''}<span class="memv">${memGB(p.mb)}　${p.pc}%</span></div>
+      <div class="bar"><i><b class="${p.big && x.level !== 'ok' ? 'hi' : ''}" style="width:${Math.min(100, p.pc)}%"></b></i></div>
+      ${x.level === 'ok' ? '' : `<div class="memw">${p.why ? `<span>${esc(p.why)}。</span>` : ''}<span>建議：${esc(p.tip)}。</span></div>
+      ${p.close ? `<div class="clsrow">${p.kind === 'doc' ? `<button class="mini" data-memmsg="${esc(p.name)}">先請使用者存檔</button>` : ''}<button class="mini danger" data-memx="${esc(p.proc)}" data-n="${esc(p.name)}" data-k="${p.kind}">關閉它</button>${p.kind === 'game' ? `<button class="mini" data-bl="${esc(p.proc)}">加入黑名單</button>` : ''}</div>` : ''}`}</div>`;
+  const list = x.list.filter((p) => x.level === 'ok' || p.big), rest = x.list.filter((p) => !list.includes(p));
+  if (x.level === 'ok') return `<div class="panel"><h3>記憶體</h3>${head}<details id="memD" ${memOpen ? 'open' : ''}><summary>看誰用最多</summary>${x.list.map(row).join('')}</details></div>`;
+  return `<div class="panel"><h3>誰在吃記憶體</h3>${head}<p class="memv1">${esc(x.title)}</p>
+    ${x.notes.map((n) => `<p class="memn">${esc(n)}。</p>`).join('')}${list.map(row).join('')}
+    ${rest.length ? `<details id="memD" ${memOpen ? 'open' : ''}><summary>其他用比較多的程式</summary>${rest.map(row).join('')}</details>` : ''}
+    <div class="clsrow" style="margin-top:12px">${x.restart ? '<button data-memre="1">重新開機</button>' : ''}<button class="mini" data-memmute="${x.mute ? '' : 1}">${x.mute ? '恢復這台的記憶體警示' : '這台不用再警示'}</button></div>
+    <p class="muted" style="margin:8px 0 0">這裡只給建議，按了才會動手。${x.at ? `程式清單更新於 ${ago(x.at)}。` : ''}</p></div>`;
+}
+document.addEventListener('toggle', (e) => { if (e.target.id === 'memD') memOpen = e.target.open; }, true);
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-memx],[data-memmsg],[data-memre],[data-memmute]'); if (!b || !cur) return;
+  const d = b.dataset, id = cur;
+  try {
+    if (d.memmsg) { await api('/api/command', { ids: [id], type: 'message', args: { text: `這台電腦的記憶體快用完了，請先存檔，並關閉 ${d.memmsg}。` } }); return toast('已傳訊息給使用者'); }
+    if (d.memre) return command([id], 'restart', curData.summary.label || curData.summary.name);
+    if ('memmute' in d) { await api('/api/mem/mute', { id, on: !!d.memmute }); toast(d.memmute ? '這台不會再發記憶體警示' : '已恢復警示'); return loadDrawer(); }
+    if (!confirm(`要關閉「${d.n}」嗎？${d.k === 'doc' ? '\n\n沒有存檔的內容會不見。建議先請使用者存檔。' : '\n\n會立刻關掉，正在做的事不會保留。'}`)) return;
+    await api('/api/mem/close', { id, proc: d.memx }); toast('已送出，一分鐘內會更新用量');
+  } catch (err) { toast('失敗：' + err.message); }
+});
 function renderInfo(d, s, m, inv, st) {
   if (document.activeElement && document.activeElement.closest('#t-info')) return; // 正在編輯就不重畫
   const act = d.live.act;
@@ -1110,6 +1144,7 @@ function renderInfo(d, s, m, inv, st) {
     <dt>群組</dt><dd><input type="text" id="mGroup" value="${esc(m.group)}" placeholder="例：圖書館、電腦教室一" list="glist"> <button id="mSave">儲存</button>
       <datalist id="glist">${[...new Set(machines.map((x) => x.group).filter(Boolean))].map((g) => `<option value="${esc(g)}">`).join('')}</datalist></dd>
   </dl></div>
+  ${memPanel(d.mem)}
   ${s.online ? `<div class="panel"><h3>目前活動</h3><dl>
     <dt>最前景視窗</dt><dd>${act && act.fg ? esc(act.fg) : '<span class="muted">—</span>'}</dd>
     <dt>閒置時間</dt><dd>${act ? fmtIdle(act.idle) : `<span class="muted">${U ? '—' : '需要托盤執行中'}</span>`}</dd>
@@ -1285,7 +1320,7 @@ async function loadAlerts() {
   const { alerts } = await api('/api/alerts');
   $('#alertList').innerHTML = alerts.length ? `<table><tr><th>時間</th><th>電腦</th><th>內容</th><th>使用者</th><th></th></tr>${alerts.map((a) => `<tr class="${a.acked ? 'acked' : ''}">
     <td>${fmtT(a.at)}</td><td><a href="#" data-open="${esc(a.machineId)}">${esc(a.machine)}</a></td>
-    <td>${a.kind === 'blacklist' ? `<span class="tag ${a.killed ? 'kill' : 'warn'}">${a.killed ? '已結束' : '警示'}</span> ` : ''}${a.kind === 'help' ? '<span class="tag help">求助</span> ' : ''}${a.kind === 'tray' ? '<span class="tag warn">托盤</span> ' : ''}${a.kind === 'usb' ? '<span class="tag warn">USB</span> ' : ''}${esc(a.text)}</td>
+    <td>${a.kind === 'blacklist' ? `<span class="tag ${a.killed ? 'kill' : 'warn'}">${a.killed ? '已結束' : '警示'}</span> ` : ''}${a.kind === 'help' ? '<span class="tag help">求助</span> ' : ''}${a.kind === 'mem' ? '<span class="tag warn">記憶體</span> ' : ''}${a.kind === 'tray' ? '<span class="tag warn">托盤</span> ' : ''}${a.kind === 'usb' ? '<span class="tag warn">USB</span> ' : ''}${esc(a.text)}</td>
     <td>${esc((a.user || '').replace(/^.*\\/, ''))}</td><td>${a.acked ? '' : `<button data-ack="${a.aid}">已讀</button>`}</td></tr>`).join('')}</table>` : '<div class="empty">目前沒有警示</div>';
 }
 $('#alertList').onclick = async (e) => {

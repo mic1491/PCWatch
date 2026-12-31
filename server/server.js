@@ -131,7 +131,7 @@ process.on('uncaughtException', (e) => {
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { dirty = true; saveUsage(); try { save(); } catch {} process.exit(0); });
 
 // ---------- 永久事件紀錄（稽核 log）----------
-const KIND_NAMES = { login: '登入', 'login-fail': '登入失敗', cmd: '下指令', deploy: '派送', schedule: '排程', remote: '遠端控制', blacklist: '黑名單', rule: '視窗規則', usb: 'USB', help: '求助', tray: '托盤', maint: '維護', system: '系統', update: '更新失敗', 'new': '新電腦' };
+const KIND_NAMES = { login: '登入', 'login-fail': '登入失敗', cmd: '下指令', deploy: '派送', schedule: '排程', remote: '遠端控制', blacklist: '黑名單', rule: '視窗規則', usb: 'USB', help: '求助', tray: '托盤', maint: '維護', system: '系統', update: '更新失敗', mem: '記憶體', 'new': '新電腦' };
 function logEvent(kind, machineId, text, extra = {}) {
   try {
     if (fs.existsSync(EVENTS_FILE) && fs.statSync(EVENTS_FILE).size > MAX_EVENTS) {
@@ -487,6 +487,7 @@ const maint = require('./maint.js')({
 });
 
 const wol = require('./wol.js')({ state, live, getLive, enqueue: (...a) => enqueue(...a), logEvent, onlineMs: ONLINE_MS, rand, touch: () => { dirty = true; } });
+const mem = require('./memcheck.js')({ state, live, onlineMs: ONLINE_MS, addAlert, enqueue: (...a) => enqueue(...a), send, readJson, str, logEvent, touch: () => { dirty = true; } });
 const topo = require('./topo.js')({ state, live, send, readJson, str, ONLINE_MS, touch: () => { dirty = true; }, netOf: (m) => maint.netOf(m), clientOf: (m) => (live.get(m.id) || {}).ip || m.lastIp || '' });
 
 // ---------- 自動化：目標電腦 ----------
@@ -586,6 +587,7 @@ async function agentSync(req, res) {
   }
   if (Array.isArray(b.procs)) { L.procs = b.procs.slice(0, 1000); L.procsAt = now; }
   if (Array.isArray(b.conns)) { L.conns = b.conns.slice(0, 200); }
+  try { mem.onSync(m, b); } catch (e) { console.error('記憶體分析失敗', e.message); }
   if (b.act && typeof b.act === 'object') {
     L.act = { fg: str(b.act.fg, 300), idle: Math.max(0, parseInt(b.act.idle, 10) || 0), wins: (Array.isArray(b.act.wins) ? b.act.wins : []).slice(0, 40).map((w) => str(w, 300)), at: now };
     evalRules(m, L);
@@ -922,11 +924,12 @@ async function api(req, res, url) {
     const L = getLive(m.id);
     L.wantProcsUntil = now + 15000; // 有人在看詳細資料時，電腦每次回報都附上程式清單
     return send(res, 200, {
-      summary: summary(m, now), machine: m,
+      summary: summary(m, now), machine: m, mem: now - (m.lastSeen || 0) < ONLINE_MS ? mem.diagnose(m) : null,
       live: { stat: L.stat, net: L.net, hist: L.hist, procs: L.procs, procsAt: L.procsAt, log: L.log, shotAt: L.shot ? L.shot.at : 0, act: L.act, conns: L.conns },
       alerts: state.alerts.filter((a) => a.machineId === m.id).slice(0, 50),
     });
   }
+  if (p.startsWith('/api/mem/')) return mem.api(p, req, res);
   if (p === '/api/wake' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, wol.wake((Array.isArray(b.ids) ? b.ids : []).slice(0, 2000).map((x) => str(x, 64)))); }
   if (p === '/api/command' && req.method === 'POST') {
     const b = await readJson(req);

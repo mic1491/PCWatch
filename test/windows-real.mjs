@@ -69,6 +69,7 @@ ps('Stop-ScheduledTask pcwh; Unregister-ScheduledTask pcwh -Confirm:$false'); ps
   const ho = await api('/api/host'); ok('伺服器頁：讀得到 C 槽、記憶體、處理器', ho.disks.some((d) => d.name === 'C:' && d.home && d.free > 0) && ho.live.mem > 0 && ho.host.ips.length > 0 && ho.sizes.all > 0, JSON.stringify(ho).slice(0, 1500));
   ok('伺服器頁：看得出自動重啟保護有在運作', ho.checks.find((c) => c.name === '自動重啟保護').st === 'ok', JSON.stringify(ho.checks));
 
+  const mm = await until(90, async () => { const x = await api('/api/machine?id=' + id); return x.mem && x.mem.list.length && x.live.stat.pool > 0 && x.live.procs.some((q) => q.v > 0) ? x.mem : null; }); ok('記憶體分析：讀得到程式、私有用量、核心用量', mm && mm.total > 1000 && mm.pool > 50, JSON.stringify(mm)); console.log(`::notice title=記憶體::${enc(JSON.stringify(mm))}`);
   const wolr = await api('/api/maint/run', { op: 'wol-check', ids: [id] }), wj = await until(90, async () => { const j = (await api('/api/class?page=maint')).jobs.find((x) => x.jid === wolr.jid); return j && /ok|fail/.test(j.targets[0].st) ? j.targets[0] : null; });
   ok('遠端開機：檢查得出網卡設定', wj && wj.st === 'ok' && !/例外|error|cannot|無法/i.test(wj.msg), JSON.stringify(wj || wolr)); console.log('  ' + JSON.stringify(wj));
 

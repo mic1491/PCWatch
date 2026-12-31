@@ -192,6 +192,15 @@ function Get-ServerRtt {
     return $script:rtt
 }
 
+# 系統核心和驅動程式用掉的記憶體（MB），程式清單看不到這一塊。每分鐘量一次
+$script:poolAt = [datetime]::MinValue; $script:poolMB = 0
+function Get-PoolMB {
+    if (((Get-Date) - $script:poolAt).TotalSeconds -ge 60) {
+        $script:poolAt = Get-Date
+        try { $x = Get-CimInstance Win32_PerfRawData_PerfOS_Memory -ErrorAction Stop; $script:poolMB = [math]::Round(([double]$x.PoolNonpagedBytes + [double]$x.PoolPagedResidentBytes) / 1MB) } catch { $script:poolMB = 0 }
+    }
+    return $script:poolMB
+}
 function Get-Stat {
     $os = Get-CimInstance Win32_OperatingSystem
     $load = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
@@ -205,6 +214,7 @@ function Get-Stat {
         cpu      = [int]$load
         memTotal = [math]::Round($os.TotalVisibleMemorySize / 1024)
         memUsed  = [math]::Round(($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) / 1024)
+        pool     = Get-PoolMB
         user     = $user
         lan      = Get-LanIp
         rtt      = Get-ServerRtt
@@ -231,7 +241,7 @@ function Get-NetTotals {
 function Get-Procs {
     $list = Get-Process -IncludeUserName -ErrorAction SilentlyContinue
     return @($list | ForEach-Object {
-        @{ n = $_.ProcessName; p = $_.Id; s = $_.SessionId; m = [math]::Round($_.WorkingSet64 / 1MB, 1); u = [string]$_.UserName; c = [math]::Round([double]$_.CPU, 1) }
+        @{ n = $_.ProcessName; p = $_.Id; s = $_.SessionId; m = [math]::Round($_.WorkingSet64 / 1MB, 1); v = [math]::Round($_.PrivateMemorySize64 / 1MB, 1); u = [string]$_.UserName; c = [math]::Round([double]$_.CPU, 1) }
     })
 }
 
