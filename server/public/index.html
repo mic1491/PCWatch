@@ -448,7 +448,7 @@ dl{grid-template-columns:92px 1fr}
     <div class="panel" id="jobPanel"><h3>結果</h3><div id="clsJobs"></div></div>
   </section>
   <section id="v-maint" hidden>
-    <div class="clsrow mtabs" id="mTabs"><button class="chip on" data-mt="prof">標準設定</button><button class="chip" data-mt="desk">桌面</button><button class="chip" data-mt="clean">清潔</button><button class="chip" data-mt="upd">更新</button><button class="chip" data-mt="vul">弱點</button><button class="chip" data-mt="acct">帳號</button><button class="chip" data-mt="lock">軟體限制</button><button class="chip" data-mt="net">名稱與 IP</button><button class="chip" data-mt="office">Office</button><button class="chip" data-mt="usb">隨身碟紀錄</button></div>
+    <div class="clsrow mtabs" id="mTabs"><button class="chip on" data-mt="prof">標準設定</button><button class="chip" data-mt="desk">桌面</button><button class="chip" data-mt="clean">清潔</button><button class="chip" data-mt="upd">更新</button><button class="chip" data-mt="vul">弱點</button><button class="chip" data-mt="acct">帳號</button><button class="chip" data-mt="lock">軟體限制</button><button class="chip" data-mt="net">名稱與 IP</button><button class="chip" data-mt="office">Office</button><button class="chip" data-mt="wol">遠端開機</button><button class="chip" data-mt="usb">隨身碟紀錄</button></div>
     <div class="panel" data-mp="prof">
       <h3>標準設定</h3>
       <p class="muted">一份設定套用到整間教室。套用前會記下每台原本的值，可以還原。</p>
@@ -548,6 +548,14 @@ dl{grid-template-columns:92px 1fr}
       <details><summary class="muted">改用自己的設定檔（configuration.xml）</summary><textarea id="moXml" rows="6" placeholder="&lt;Configuration&gt;…"></textarea></details></div>
       <div class="clsrow mact"><button class="danger" id="moGo">開始</button></div>
       <p class="muted">會強制關閉正在使用的 Office，沒存檔的內容會不見。移除時會連 Project、Visio 一起移除。授權啟用沿用學校原本的方式，這裡不處理。請先拿一台試。</p>
+    </div>
+    <div class="panel" data-mp="wol" hidden>
+      <h3>遠端開機（網路喚醒）</h3>
+      <p class="muted">只有接網路線的電腦可以。Windows 的設定可以在這裡改，BIOS 的開關要到每台電腦前打開一次。</p>
+      <div class="clsrow mact"><button class="pri" id="mwSet">開啟選取的電腦</button><button id="mwCheck">只檢查</button></div>
+      <div id="mwOut"></div>
+      <details style="margin-top:12px"><summary>BIOS 要開哪一項</summary><p>開機時按 F2 或 Del 進 BIOS，找 <b>Wake on LAN</b>、<b>Power On by PCI-E</b> 或 <b>Resume by LAN</b>，改成開啟；有 <b>ErP</b> 或 <b>Deep Sleep</b> 的話要關閉。Dell 電腦在 Power Management 裡，Wake on LAN 選 LAN Only，Deep Sleep Control 選 Disabled。</p></details>
+      <details><summary>按了開機沒反應</summary><p>電腦要插著電源線和網路線。電腦和伺服器在不同網段時，那個網段至少要有一台 PCWatch 電腦開著，由它代送。所以每間教室可以留一台不關機。</p></details>
     </div>
     <div class="panel" data-mp="usb" hidden>
       <h3>隨身碟使用紀錄</h3>
@@ -698,6 +706,7 @@ dl{grid-template-columns:92px 1fr}
   <button data-b="group">設定群組</button>
   <button data-b="message">傳訊息</button>
   <button data-b="lock">鎖定</button>
+  <button data-b="wake">開機</button>
   <button data-b="restart" class="danger">重新開機</button>
   <button data-b="shutdown" class="danger">關機</button>
   <button data-b="cancel">取消關機</button>
@@ -714,6 +723,7 @@ dl{grid-template-columns:92px 1fr}
         <button id="dRemote" class="pri">遠端控制</button>
         <button data-d="message">傳訊息</button>
         <button data-d="lock">鎖定</button>
+        <button data-d="wake" id="dWake">開機</button>
         <button data-d="restart" class="danger">重新開機</button>
         <button data-d="shutdown" class="danger">關機</button>
         <button data-d="cancel">取消關機</button>
@@ -845,7 +855,7 @@ const osTag = (m) => { const t = osShort(m); return t ? `<span class="osv" title
 function card(m) {
   const cpu = m.cpu ?? 0, mem = m.mem ?? 0;
   return `<div class="pc ${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}">
-    <div class="top"><span class="pcic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg><span class="dot ${m.online ? 'on' : ''}"></span>${m.alerts ? `<span class="alert" title="${m.alerts} 則待處理警示">${m.alerts}</span>` : ''}</span><span class="nmw"><span class="nm" title="${esc(m.name)}">${esc(m.label || m.name)}</span><span class="usrr"><span class="usr">${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : '離線 · ' + ago(m.lastSeen)}</span>${osTag(m)}</span></span><input type="checkbox" title="勾選後可一次對多台下指令" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></div>
+    <div class="top"><span class="pcic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg><span class="dot ${m.online ? 'on' : ''}"></span>${m.alerts ? `<span class="alert" title="${m.alerts} 則待處理警示">${m.alerts}</span>` : ''}</span><span class="nmw"><span class="nm" title="${esc(m.name)}">${esc(m.label || m.name)}</span><span class="usrr"><span class="usr">${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : m.waking ? '開機中…' : '離線 · ' + ago(m.lastSeen)}</span>${osTag(m)}</span></span><input type="checkbox" title="勾選後可一次對多台下指令" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></div>
     ${multiIp(m) ? `${m.label ? `<div class="meta">${esc(m.name)}</div>` : ''}<div class="meta ips">${ipTags(m)}</div>` : `<div class="meta">${esc(m.ip)}${m.label ? ' · ' + esc(m.name) : ''}</div>`}
     ${m.online ? `<div class="fg" title="${esc(m.fg)}"><i class="win"></i>${m.fg ? esc(m.fg) : '<span class="muted">—</span>'}${m.idle != null && m.idle >= 300 ? ` <span class="idle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</div>
     <div class="bars"><div class="bar">CPU ${cpu}%<i><b class="${cpu > 85 ? 'hi' : ''}" style="width:${cpu}%"></b></i></div><div class="bar">記憶體 ${mem}%<i><b class="${mem > 90 ? 'hi' : ''}" style="width:${mem}%"></b></i></div></div>
@@ -861,7 +871,7 @@ function row(m) {
   return `<tr class="${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}">
     <td class="ck"><input type="checkbox" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></td>
     <td class="ln" title="${esc(m.name)}${m.os ? `\n${esc(m.os)}` : ''}"><span class="dot ${m.online ? 'on' : ''}"></span><b>${esc(m.label || m.name)}</b>${m.alerts ? ` <span class="tag kill">⚠ ${m.alerts}</span>` : ''}</td>
-    <td>${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : '離線 · ' + ago(m.lastSeen)}</td>
+    <td>${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : m.waking ? '開機中…' : '離線 · ' + ago(m.lastSeen)}</td>
     <td class="h1 ips" title="${esc(ipPlain(m))}">${multiIp(m) ? ipTags(m) : esc(m.ip)}</td>
     <td class="lf h1" title="${esc(m.fg)}">${m.online ? esc(m.fg || '—') : ''}${idle ? ` <span class="lidle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</td>
     <td>${pct(cpu, 85)}</td><td class="h2">${pct(mem, 90)}</td><td class="h2">${m.c ? `<span class="${cLow(m.c) ? 'low' : ''}" title="共 ${m.c.size} GB，已用 ${m.c.used}%">剩 ${gb(m.c.free)} GB</span>` : ''}</td>
@@ -933,8 +943,19 @@ $('#grid').onclick = (e) => {
 $('#selAll').onclick = () => { const v = visible(); const all = v.every((m) => selected.has(m.id)); v.forEach((m) => (all ? selected.delete(m.id) : selected.add(m.id))); renderGrid(); };
 
 // ---------- 指令 ----------
+async function wakeUp(ids) {
+  try {
+    const r = await api('/api/wake', { ids }), t = [];
+    if (r.sent) t.push(`已送出開機訊號給 ${r.sent} 台，約 1 到 2 分鐘會上線`);
+    if (r.already) t.push(`${r.already} 台本來就開著`);
+    if (r.nomac.length) t.push(`${r.nomac.slice(0, 3).join('、')}${r.nomac.length > 3 ? '等 ' + r.nomac.length + ' 台' : ''}沒有有線網卡，不能遠端開機`);
+    if (r.lone.length) t.push(`${r.lone.slice(0, 3).join('、')}${r.lone.length > 3 ? '等 ' + r.lone.length + ' 台' : ''}的網段沒有其他開著的電腦幫忙，和伺服器不同網段的話會叫不醒`);
+    toast(t.join('。') || '沒有電腦可以開機'); if (cur) loadDrawer();
+  } catch (e) { toast('失敗：' + e.message); }
+}
 async function command(ids, type, nameForConfirm) {
   if (!ids.length) return;
+  if (type === 'wake') return wakeUp(ids);
   const who = ids.length === 1 ? nameForConfirm : `${ids.length} 台電腦`;
   const args = {};
   if (type === 'message') {
@@ -1005,6 +1026,7 @@ function renderDrawer() {
   const d = curData, s = d.summary, m = d.machine, inv = m.inv || {}, st = d.live.stat || {};
   $('#dName').textContent = s.label || s.name;
   // macOS、Linux 還做不到的先藏起來
+  $('#dWake').hidden = s.online || !s.canWake;
   $('#dRemote').hidden = $('.tabs [data-t=screen]').hidden = !!s.plat; if (s.plat && tab === 'screen') return setTab('info');
   $('#dDot').className = 'dot ' + (s.online ? 'on' : '');
   $('#dSub').textContent = `${s.online ? '在線' : '離線（最後回報 ' + ago(s.lastSeen) + '）'} · ${ipPlain(s)} · ${s.user || '沒有人登入'}`;
@@ -1307,7 +1329,7 @@ function schRow(s = { name: '', enabled: true, days: [1, 2, 3, 4, 5], time: '17:
     <label><input type="checkbox" class="sEn" ${s.enabled !== false ? 'checked' : ''}> 啟用</label>
     <input type="text" class="sName" placeholder="名稱，例：放學鎖機" value="${esc(s.name)}" style="width:150px">
     <input type="time" class="sTime" value="${esc(s.time)}">
-    <select class="sAct">${['lock:鎖定', 'shutdown:關機', 'restart:重新開機', 'message:傳訊息', 'screenshot:截圖', 'clean:清潔', 'scan:檢查更新'].map((o) => { const [v, t] = o.split(':'); return `<option value="${v}" ${s.action === v ? 'selected' : ''}>${t}</option>`; }).join('')}</select>
+    <select class="sAct">${['lock:鎖定', 'shutdown:關機', 'restart:重新開機', 'message:傳訊息', 'screenshot:截圖', 'clean:清潔', 'scan:檢查更新', 'wake:開機（網路喚醒）'].map((o) => { const [v, t] = o.split(':'); return `<option value="${v}" ${s.action === v ? 'selected' : ''}>${t}</option>`; }).join('')}</select>
     <select class="sTarget">${targetOptionsHtml(s.target)}</select>
     <button class="sDel danger">刪除</button>
   </div>
@@ -1621,7 +1643,7 @@ $('#clsGroups').onclick = (e) => {
   else { const b = e.target.closest('[data-cg]'); if (!b) return; clsSel = new Set(machines.filter((m) => (b.dataset.all ? m.online : m.group === b.dataset.cg)).map((m) => m.id)); }
   renderClsPcs(); mPicked(); if (view === 'maint' && mTab === 'desk') mDesk();
 };
-$('#clsPcs').onclick = (e) => { const b = e.target.closest('[data-cp]'); if (!b) return; const id = b.dataset.cp; clsSel.has(id) ? clsSel.delete(id) : clsSel.add(id); renderClsPcs(); mPicked(); if (view === 'maint' && mTab === 'desk') mDesk(); };
+$('#clsPcs').onclick = (e) => { const b = e.target.closest('[data-cp]'); if (!b) return; const id = b.dataset.cp; clsSel.has(id) ? clsSel.delete(id) : clsSel.add(id); renderClsPcs(); mPicked(); if (view === 'maint' && mTab === 'desk') mDesk(); if (view === 'maint' && mTab === 'wol') mRender(); };
 function clsAdd(list) {
   let big = 0;
   for (const f of list) {
@@ -1759,7 +1781,7 @@ function mUpload(file, q, prog) {
   });
 }
 $('#mTabs').onclick = (e) => { const b = e.target.closest('[data-mt]'); if (!b) return; mTab = b.dataset.mt; $$('#mTabs button').forEach((x) => x.classList.toggle('on', x === b)); $$('[data-mp]').forEach((x) => (x.hidden = x.dataset.mp !== mTab)); mRender(); if (mTab === 'desk') mDesk(); if (mTab === 'net') mNetLoad(); if (mTab === 'usb') mUsb(); if (mTab === 'vul') mVul(); };
-function mRender() { if (!M) return; ({ prof: mProfState, clean: mCleanOut, upd: mUpd, acct: mAcct, lock: mLock, net: mNetRows, office: mOffice, usb: () => {}, desk: () => {}, vul: mVulDraw })[mTab](); }
+function mRender() { if (!M) return; ({ prof: mProfState, clean: mCleanOut, upd: mUpd, acct: mAcct, lock: mLock, net: mNetRows, office: mOffice, wol: mWol, usb: () => {}, desk: () => {}, vul: mVulDraw })[mTab](); }
 function mPicked() { if (view === 'maint' && M) mRender(); }
 // 標準設定
 function mFillProf() {
@@ -1891,6 +1913,12 @@ $('#mkGo').onclick = () => {
 };
 $('#mkOff').onclick = () => mRun('lock-off', {}, `解除 ${clsSel.size} 台電腦的軟體限制？`);
 $('#mkLog').onclick = () => mRun('lock-log');
+$('#mwSet').onclick = () => mRun('wol-set', {}, `開啟 ${clsSel.size} 台電腦的遠端開機？\n會打開網卡的喚醒功能，並關閉 Windows 快速啟動（開機會慢幾秒）。`);
+$('#mwCheck').onclick = () => mRun('wol-check');
+function mWol() {
+  const L = machines.filter((m) => M.pcs[m.id] && M.pcs[m.id].wol && (!clsSel.size || clsSel.has(m.id)));
+  $('#mwOut').innerHTML = L.length ? `<div class="mtbl"><table><tr><th>電腦</th><th>Windows 設定</th><th>網卡</th></tr>${L.map((m) => { const w = M.pcs[m.id].wol; return `<tr><td>${esc(pcName(m))}</td><td>${w.ok ? '<span class="tag ok">已設好</span>' : `<span class="tag warn">還不行</span> ${esc(w.bad.join('；'))}`}</td><td class="muted">${esc(w.nic)}</td></tr>`; }).join('')}</table></div>` : '';
+}
 $('#mgScan').onclick = () => mRun('game-scan');
 $('#mgBlock').onclick = async () => { if (!confirm('把常見的遊戲平台加進「程式黑名單」？\n所有電腦上一打開就會被關掉，之後可以到黑名單移除。')) return; try { const r = await api('/api/maint/block-games', {}); toast(r.n ? `已加入 ${r.n} 個程式` : '本來就都在黑名單裡'); loadMaint(); } catch (e) { toast('失敗：' + e.message); } };
 function mLock() {

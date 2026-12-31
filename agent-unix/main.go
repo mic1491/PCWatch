@@ -323,6 +323,14 @@ func handle(c Cmd) (r M) {
 			return fail(e)
 		}
 		r["msg"] = m
+	case "wol":
+		var w struct{ Macs []string }
+		json.Unmarshal(c.Args, &w)
+		n, e := sendWol(w.Macs)
+		if e != nil {
+			return fail(e)
+		}
+		r["msg"] = fmt.Sprintf("已代送 %d 個開機訊號", n)
 	case "classclose":
 		m, e := closeApp(a.Target)
 		if e != nil {
@@ -346,6 +354,49 @@ func handle(c Cmd) (r M) {
 		return fail(fmt.Errorf("這個系統（%s）不支援這個動作", osName))
 	}
 	return r
+}
+
+// 幫同網段關著的電腦送開機訊號，從每一張網卡廣播
+func sendWol(macs []string) (int, error) {
+	var ps [][]byte
+	for _, m := range macs {
+		if b, e := hex.DecodeString(strings.NewReplacer("-", "", ":", "").Replace(m)); e == nil && len(b) == 6 {
+			ps = append(ps, append(bytes.Repeat([]byte{255}, 6), bytes.Repeat(b, 16)...))
+		}
+	}
+	sent := 0
+	as, _ := net.InterfaceAddrs()
+	for _, a := range as {
+		n, ok := a.(*net.IPNet)
+		if !ok || n.IP.To4() == nil || n.IP.IsLoopback() || n.IP.IsLinkLocalUnicast() {
+			continue
+		}
+		c, e := net.ListenUDP("udp4", &net.UDPAddr{IP: n.IP.To4()})
+		if e != nil {
+			continue
+		}
+		b := make(net.IP, 4)
+		for i := range b {
+			b[i] = n.IP.To4()[i] | ^n.Mask[len(n.Mask)-4+i]
+		}
+		for t := 0; t < 3; t++ {
+			for _, p := range ps {
+				for _, h := range []net.IP{net.IPv4bcast, b} {
+					for _, port := range []int{9, 7} {
+						if _, e := c.WriteToUDP(p, &net.UDPAddr{IP: h, Port: port}); e == nil {
+							sent++
+						}
+					}
+				}
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		c.Close()
+	}
+	if sent == 0 {
+		return 0, fmt.Errorf("開機訊號送不出去")
+	}
+	return len(ps), nil
 }
 
 // 把一行參數拆開，認得引號
@@ -518,7 +569,7 @@ func agentMain() {
 			}
 			reported = seen
 		}
-		body := M{"id": id, "name": host, "plat": platName, "net": nt, "blv": blv, "av": Version, "upd": M{"bad": readTrim(filepath.Join(base, "bad-version")), "why": ""}}
+		body := M{"id": id, "name": host, "plat": platName, "net": nt, "blv": blv, "av": Version, "upd": M{"wol": true, "bad": readTrim(filepath.Join(base, "bad-version")), "why": ""}}
 		if needInv || now.Sub(lastInv) > 6*time.Hour {
 			body["inv"] = inventory()
 		}

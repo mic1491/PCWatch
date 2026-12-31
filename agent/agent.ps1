@@ -538,7 +538,7 @@ function Ensure-Guard {
 }
 function Get-UpdReport {
     $b = Read-UpdJson 'bad.json'
-    return @{ guard = $script:guardOk; bad = [string]$b.ver; why = [string]$b.why }
+    return @{ wol = $true; guard = $script:guardOk; bad = [string]$b.ver; why = [string]$b.why }
 }
 
 # ---------- 鎖定：SYSTEM 不能直接鎖使用者畫面，改用在使用者工作階段執行的排程工作 ----------
@@ -1046,6 +1046,33 @@ function Invoke-ClassFiles($j) {
 }
 
 # ---------- 執行遠端指令 ----------
+# 幫同網段關著的電腦送開機訊號（FF x6 + MAC x16），從每一張網卡廣播
+function Send-Wol($macs) {
+    $n = 0
+    $ads = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' })
+    $list = @($macs | ForEach-Object { ([string]$_) -replace '[^0-9A-Fa-f]', '' } | Where-Object { $_.Length -eq 12 })
+    foreach ($a in $ads) {
+        $u = $null
+        try {
+            $u = New-Object Net.Sockets.UdpClient (New-Object Net.IPEndPoint ([Net.IPAddress]::Parse($a.IPAddress)), 0)
+            $u.EnableBroadcast = $true
+            # 這個網段的廣播位址
+            $b = [Net.IPAddress]::Parse($a.IPAddress).GetAddressBytes(); $left = [int]$a.PrefixLength
+            for ($i = 0; $i -lt 4; $i++) { $k = [Math]::Max(0, [Math]::Min(8, $left - 8 * $i)); $b[$i] = $b[$i] -bor ([int][Math]::Pow(2, 8 - $k) - 1) }
+            foreach ($t in 1..3) {
+                foreach ($h in $list) {
+                    $mac = [byte[]]@(0..5 | ForEach-Object { [Convert]::ToByte($h.Substring($_ * 2, 2), 16) })
+                    $p = [byte[]]((, 0xFF * 6) + ($mac * 16))
+                    foreach ($d in @([Net.IPAddress]::Broadcast, (New-Object Net.IPAddress (, [byte[]]$b)))) { foreach ($port in 9, 7) { try { [void]$u.Send($p, $p.Length, (New-Object Net.IPEndPoint $d, $port)); $n++ } catch {} } }
+                }
+                Start-Sleep -Milliseconds 200
+            }
+        } catch { } finally { if ($u) { $u.Close() } }
+    }
+    if (-not $n) { throw '開機訊號送不出去' }
+    return "已代送 $($list.Count) 個開機訊號"
+}
+
 function Invoke-Command2($c) {
     $ok = $true; $out = '完成'
     try {
@@ -1098,6 +1125,7 @@ function Invoke-Command2($c) {
                 $out = '已在畫面上打開'
             }
             'classclose' { $out = Close-App ([string]$c.args.target) }
+            'wol' { $out = Send-Wol @($c.args.macs) }
             'startmenu' {
                 $apps = @(Get-StartMenuLinks | Sort-Object { $_.n } | Select-Object -First 600)
                 return @{ cid = $c.cid; ok = $true; msg = "讀到 $($apps.Count) 個項目"; apps = $apps }

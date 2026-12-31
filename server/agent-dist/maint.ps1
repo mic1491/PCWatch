@@ -833,6 +833,46 @@ function Invoke-SwRemove($a) {
     return @{ ok = $true; msg = "已移除「$n」" + $(if ($reboot) { '，需要重新開機' } else { '' }); data = $d }
 }
 
+# ---------- 遠端開機（網路喚醒）：Windows 這邊的設定。BIOS 的開關從這裡改不到 ----------
+function Get-WolState {
+    $bad = @(); $names = @()
+    $nics = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { [string]$_.PhysicalMediaType -notmatch '802\.11|Wireless|Bluetooth' -and $_.Name -notmatch 'Bluetooth|藍牙' })
+    if (-not $nics.Count) { return @{ ok = $false; bad = @('沒有有線網卡，不能遠端開機'); nic = ''; nics = @() } }
+    foreach ($n in $nics) {
+        $names += [string]$n.InterfaceDescription
+        $p = $null; try { $p = Get-NetAdapterPowerManagement -Name $n.Name -ErrorAction Stop } catch {}
+        $v = if ($p) { [string]$p.WakeOnMagicPacket } else { 'Unsupported' }
+        if ($v -eq 'Disabled') { $bad += "網卡「$($n.Name)」沒有開啟喚醒" }
+        elseif ($v -ne 'Enabled') { $bad += "網卡「$($n.Name)」的驅動程式不支援喚醒設定" }
+    }
+    $fast = 0; try { $fast = [int](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name HiberbootEnabled -ErrorAction Stop).HiberbootEnabled } catch {}
+    if ($fast -eq 1) { $bad += '快速啟動還開著，關機後可能叫不醒' }
+    return @{ ok = ($bad.Count -eq 0); bad = $bad; nic = ($names -join '、'); nics = $nics }
+}
+function Invoke-Wol([bool]$set) {
+    $s = Get-WolState; $did = @()
+    if ($set -and $s.nics.Count) {
+        foreach ($n in $s.nics) {
+            try {
+                $p = Get-NetAdapterPowerManagement -Name $n.Name -ErrorAction Stop
+                if ([string]$p.WakeOnMagicPacket -eq 'Disabled') {
+                    # NoRestart：不要當場重啟網卡，不然會斷線；下次開機就生效
+                    Set-NetAdapterPowerManagement -Name $n.Name -WakeOnMagicPacket Enabled -NoRestart -ErrorAction Stop
+                    $did += "開啟「$($n.Name)」喚醒"
+                }
+            } catch { }
+            try { & powercfg.exe /deviceenablewake ([string]$n.InterfaceDescription) 2>$null | Out-Null } catch {}
+        }
+        $k = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
+        $f = 0; try { $f = [int](Get-ItemProperty $k -Name HiberbootEnabled -ErrorAction Stop).HiberbootEnabled } catch {}
+        if ($f -eq 1) { Set-ItemProperty $k -Name HiberbootEnabled -Value 0 -Type DWord; $did += '關閉快速啟動' }
+        $s = Get-WolState
+    }
+    $m = if ($s.ok) { 'Windows 這邊都設好了' } else { $s.bad -join '；' }
+    if ($did.Count) { $m = "已$($did -join '、')，重新開機後生效。$(if (-not $s.ok) { $m })" }
+    return @{ ok = (-not $set -or $s.ok); msg = $m; data = @{ wol = @{ ok = $s.ok; bad = @($s.bad); nic = $s.nic } } }
+}
+
 function Invoke-Maint($a) {
     try {
         switch ([string]$a.op) {
@@ -855,6 +895,8 @@ function Invoke-Maint($a) {
             'sw-remove' { return Invoke-SwRemove $a }
             'lock-log' { return Invoke-LockLog }
             'game-scan' { return Invoke-GameScan $a }
+            'wol-check' { return Invoke-Wol $false }
+            'wol-set' { return Invoke-Wol $true }
             default { return @{ ok = $false; msg = "不認識的維護動作：$($a.op)" } }
         }
     } catch { return @{ ok = $false; msg = $_.Exception.Message } }

@@ -22,6 +22,7 @@ const OPS = {
   'lock-set': { n: '軟體限制', t: 300 }, 'lock-off': { n: '解除軟體限制', t: 300 }, 'lock-log': { n: '查看擋到什麼', t: 300 },
   'sw-remove': { n: '移除軟體', t: 1800, batch: 10 },
   'game-scan': { n: '找遊戲', t: 600 },
+  'wol-check': { n: '檢查遠端開機', t: 180 }, 'wol-set': { n: '開啟遠端開機', t: 300 },
 };
 const CLEAN_KEYS = ['temp', 'wu', 'thumbs', 'wer', 'browser', 'recycle', 'class', 'downloads'];
 const OFFICE = {
@@ -397,6 +398,7 @@ module.exports = function maint(ctx) {
     if (d.accounts) { x.accounts = list(d.accounts, 60).map((i) => ({ n: str(i.n, 40), on: !!i.on, adm: !!i.adm, last: str(i.last, 12) })); x.acctAt = now; }
     if ('lock' in d) x.lock = d.lock ? { mode: d.lock.mode === 'strict' ? 'strict' : 'normal', audit: !!d.lock.audit, at: now, until: +d.lock.mins > 0 ? now + d.lock.mins * 60000 : 0 } : null;
     if ('locklog' in d) x.locklog = list(d.locklog, 100).map((i) => ({ p: str(i.p, 300), n: +i.n || 0, real: !!i.real, last: str(i.last, 20) }));
+    if (d.wol && typeof d.wol === 'object') x.wol = { ok: !!d.wol.ok, bad: list(d.wol.bad, 6).map((i) => str(i, 80)), nic: str(d.wol.nic, 80), at: now };
     if ('games' in d) { x.games = list(d.games, 40).map((i) => ({ n: str(i.n, 60), p: str(i.p, 300) })); x.gamesAt = now; }
     if ('office' in d) x.office = str(d.office, 120);
     touch();
@@ -459,7 +461,7 @@ module.exports = function maint(ctx) {
       return [...map.values()].sort((a, b) => b.pcs.length - a.pcs.length).slice(0, 400);
     };
     const pcs = {};
-    for (const [id, x] of Object.entries(S.pcs)) if (state.machines[id]) pcs[id] = { profile: x.profile || null, clean: x.clean || null, desk: x.desktop ? x.desktop.length : null, swAt: x.swAt || 0, wuAt: x.wuAt || 0, sw: (x.sw || []).length, wu: (x.wu || []).length, reboot: !!x.reboot, office: x.office || '', plan: x.plan || null, accounts: x.accounts || null, lock: x.lock && !(x.lock.until && x.lock.until < Date.now()) ? x.lock : null, games: gamesOf(state.machines[id], x), gamesAt: x.gamesAt || 0 };
+    for (const [id, x] of Object.entries(S.pcs)) if (state.machines[id]) pcs[id] = { wol: x.wol || null, profile: x.profile || null, clean: x.clean || null, desk: x.desktop ? x.desktop.length : null, swAt: x.swAt || 0, wuAt: x.wuAt || 0, sw: (x.sw || []).length, wu: (x.wu || []).length, reboot: !!x.reboot, office: x.office || '', plan: x.plan || null, accounts: x.accounts || null, lock: x.lock && !(x.lock.until && x.lock.until < Date.now()) ? x.lock : null, games: gamesOf(state.machines[id], x), gamesAt: x.gamesAt || 0 };
     const startup = new Map();
     for (const [id, x] of Object.entries(S.pcs)) if (state.machines[id]) for (const n of new Set((x.startup || []).map((i) => i.n))) startup.set(n, (startup.get(n) || 0) + 1);
     const assigned = {}; for (const m of Object.values(state.machines)) if (m.profile) assigned[m.id] = m.profile;

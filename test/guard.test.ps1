@@ -91,5 +91,14 @@ New-UpdCase; "{`"ver`":`"$Ver`",`"why`":`"x`"}" | Set-Content "$U/bad.json"; $o 
 Check '這台失敗過的版本：不再裝' ($o -notmatch 'RESTART' -and (T "$B/agent.ps1") -eq 'OLD')
 New-UpdCase; $o = Run-Update $Ver $Url "function Copy-Item { param(`$LiteralPath, `$Destination, [switch]`$Force, `$ErrorAction) if (`$Destination -like '*version.txt' -and `$LiteralPath -like '*new*') { throw '硬碟滿了' }; Microsoft.PowerShell.Management\Copy-Item -LiteralPath `$LiteralPath -Destination `$Destination -Force }"
 Check '換到一半失敗：立刻放回舊版' ((T "$B/agent.ps1") -eq 'OLD' -and (T "$B/version.txt") -eq 'v1' -and -not (Test-Path "$U/pending.json"))
+
+# ---------- 遠端開機：真的送出去，看收到的內容 ----------
+$fn = $ast.Find({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Send-Wol' }, $true); Invoke-Expression $fn.Extent.Text
+$myip = [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | ForEach-Object { $_.GetIPProperties().UnicastAddresses } | ForEach-Object { $_.Address.ToString() } | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' -and $_ -notmatch '^(127|169\.254)\.' } | Select-Object -First 1
+function Get-NetIPAddress { param($AddressFamily, $ErrorAction) [pscustomobject]@{ IPAddress = $myip; PrefixLength = 32 } }
+$rx = New-Object Net.Sockets.UdpClient (New-Object Net.IPEndPoint ([Net.IPAddress]::Parse($myip)), 9); $rx.Client.ReceiveTimeout = 3000
+$o = Send-Wol @('00-11-22-33-44-55'); $ep = New-Object Net.IPEndPoint ([Net.IPAddress]::Any), 0
+$got = ''; try { $got = [BitConverter]::ToString($rx.Receive([ref]$ep)) -replace '-', '' } catch { $got = $_.Exception.Message }; $rx.Close()
+Check '開機訊號內容正確' ($got -eq ('F' * 12) + ('001122334455' * 16))
 Remove-Item $tmp -Recurse -Force
 if ($script:fail) { "失敗 $($script:fail) 項"; exit 1 }

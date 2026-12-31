@@ -245,7 +245,7 @@ function addAlert(machineId, kind, text, extra = {}, dedupMs = 120000) {
 
 // ---------- 指令 ----------
 const CMD_TYPES = new Set(['lock', 'message', 'shutdown', 'restart', 'cancel', 'kill', 'inventory', 'screenshot', 'deploy']);
-const CMD_NAMES = { lock: '鎖定', message: '傳訊息', shutdown: '關機', restart: '重新開機', cancel: '取消關機', kill: '結束程式', inventory: '重新盤點', screenshot: '截圖', deploy: '派送', vncrelay: '遠端控制（電腦端中繼）', classfile: '教室：傳檔案', classopen: '教室：打開', classclose: '教室：關閉軟體', startmenu: '讀取開始功能表', maint: '維護', clean: '清潔', scan: '檢查更新' };
+const CMD_NAMES = { lock: '鎖定', message: '傳訊息', shutdown: '關機', restart: '重新開機', cancel: '取消關機', kill: '結束程式', inventory: '重新盤點', screenshot: '截圖', deploy: '派送', vncrelay: '遠端控制（電腦端中繼）', classfile: '教室：傳檔案', classopen: '教室：打開', classclose: '教室：關閉軟體', startmenu: '讀取開始功能表', maint: '維護', wol: '代送開機訊號', wake: '遠端開機', clean: '清潔', scan: '檢查更新' };
 function enqueue(id, type, args, onCid) {
   const L = getLive(id);
   const cmd = { cid: rand(6), type, args: args || {}, at: Date.now() };
@@ -486,6 +486,7 @@ const maint = require('./maint.js')({
   trackCid: (cid, mid) => classCids.set(cid, { job: null, mid }),
 });
 
+const wol = require('./wol.js')({ state, live, getLive, enqueue: (...a) => enqueue(...a), logEvent, onlineMs: ONLINE_MS, rand, touch: () => { dirty = true; } });
 const topo = require('./topo.js')({ state, live, send, readJson, str, ONLINE_MS, touch: () => { dirty = true; }, netOf: (m) => maint.netOf(m), clientOf: (m) => (live.get(m.id) || {}).ip || m.lastIp || '' });
 
 // ---------- 自動化：目標電腦 ----------
@@ -533,6 +534,7 @@ function runSchedules() {
     if (s.action === 'message') args.text = s.args && s.args.text || '';
     if (s.action === 'shutdown' || s.action === 'restart') { args.delay = (s.args && s.args.delay) || 60; args.text = (s.args && s.args.text) || ''; }
     if (s.action === 'clean' || s.action === 'scan') { try { maint.scheduled(s.action, ids.filter((x) => state.machines[x] && !state.machines[x].plat), s.name); } catch (e) { console.error('排程維護失敗', e.message); } }
+    else if (s.action === 'wake') wol.wake(s.target && s.target.kind === 'group' ? ids : Object.keys(state.machines), `排程「${s.name}」`);
     else for (const id of ids) enqueue(id, s.action, args);
     s.lastRun = d.toLocaleString('sv').slice(0, 16);
     dirty = true;
@@ -567,7 +569,7 @@ async function agentSync(req, res) {
   if (b.plat === 'mac' || b.plat === 'linux') m.plat = b.plat; else delete m.plat;
   const gone = now - (m.lastSeen || 0) > 180000;
   m.lastSeen = now;
-  host.onSync();
+  host.onSync(); wol.onSync(m, b);
   try { rollout.onSync(m, b, oldVer); } catch (e) { console.error('分批更新處理失敗', e.message); }
   const L = getLive(id);
   if (gone) L.bootSeq = (L.bootSeq || 0) + 1;
@@ -700,7 +702,7 @@ function summary(m, now) {
   const cSize = Number(dk.size) || 0, cFree = Math.min(Math.max(Number(dk.free) || 0, 0), cSize);
   const own = [str(s.lan, 40), ...nics.filter((n) => !n.status || /^up$/i.test(n.status)).flatMap((n) => String(n.ip || '').split(/[\s,;]+/))].filter(Boolean);
   return {
-    id: m.id, plat: m.plat || '', name: m.name, label: m.label || '', group: m.group || '',
+    id: m.id, plat: m.plat || '', waking: wol.waiting(m.id), canWake: wol.macsOf(m).length > 0, name: m.name, label: m.label || '', group: m.group || '',
     ips: ipList(seen, own),
     c: cSize > 0 ? { size: Math.round(cSize), free: Math.round(cFree * 10) / 10, used: Math.round((1 - cFree / cSize) * 100) } : null,
     online: now - (m.lastSeen || 0) < ONLINE_MS, lastSeen: m.lastSeen || 0,
@@ -925,6 +927,7 @@ async function api(req, res, url) {
       alerts: state.alerts.filter((a) => a.machineId === m.id).slice(0, 50),
     });
   }
+  if (p === '/api/wake' && req.method === 'POST') { const b = await readJson(req); return send(res, 200, wol.wake((Array.isArray(b.ids) ? b.ids : []).slice(0, 2000).map((x) => str(x, 64)))); }
   if (p === '/api/command' && req.method === 'POST') {
     const b = await readJson(req);
     if (!CMD_TYPES.has(b.type)) return send(res, 400, { error: 'bad type' });
@@ -1007,7 +1010,7 @@ async function api(req, res, url) {
         enabled: s.enabled !== false,
         days: Array.isArray(s.days) ? s.days.map((d) => parseInt(d, 10)).filter((d) => d >= 0 && d <= 6) : [],
         time: /^\d{2}:\d{2}$/.test(s.time) ? s.time : '12:00',
-        action: ['lock', 'shutdown', 'restart', 'message', 'screenshot', 'clean', 'scan'].includes(s.action) ? s.action : 'lock',
+        action: ['lock', 'shutdown', 'restart', 'message', 'screenshot', 'clean', 'scan', 'wake'].includes(s.action) ? s.action : 'lock',
         args: { text: str(s.args && s.args.text, 200), delay: Math.max(5, Math.min(3600, parseInt(s.args && s.args.delay, 10) || 60)) },
         target: { kind: ['online', 'group'].includes(s.target && s.target.kind) ? s.target.kind : 'online', group: str(s.target && s.target.group, 40) },
         lastRun: str(s.lastRun, 20),

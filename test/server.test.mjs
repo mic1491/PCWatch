@@ -116,6 +116,19 @@ test('伺服器主機狀況', async () => {
   assert.equal((await T.raw('/api/host')).status, 401); await T.stop();
 });
 
+test('遠端開機：封包、代送、沒開起來會說原因', async () => {
+  const S = await startServer(), nic = (mac, ip, x = {}) => ({ name: '乙太網路', desc: 'Intel', mac, ip, prefix: 24, gw: '192.168.100.1', gwMac: 'AA-AA-AA-AA-AA-AA', status: 'Up', wifi: false, ...x }), inv = (...n) => ({ os: 'Windows 11', disks: [], nics: n }), upd = { wol: true };
+  await S.sync('off1', { inv: inv(nic('00-11-22-33-44-01', '192.168.100.11'), nic('00-11-22-33-44-99', '', { name: 'Wi-Fi', wifi: true })) }); await S.sync('off2', { inv: inv(nic('00-11-22-33-44-02', '192.168.100.12', { wifi: true })) });
+  await S.sync('far', { inv: inv(nic('00-11-22-33-44-03', '10.9.9.9', { gw: '10.9.9.1', gwMac: 'BB-BB-BB-BB-BB-BB' })) }); await sleep(20500);
+  await S.sync('peer', { upd, inv: inv(nic('00-11-22-33-44-10', '192.168.100.20')) }); await S.sync('old', { inv: inv(nic('00-11-22-33-44-11', '192.168.100.21')) });
+  const r = await S.api('/api/wake', { ids: ['off1', 'off2', 'far', 'peer', '不存在'] });
+  assert.equal(r.sent, 2); assert.equal(r.already, 1); assert.deepEqual(r.nomac, ['OFF2']); assert.deepEqual(r.lone, ['FAR']);
+  const c = (await S.sync('peer', { upd })).cmds; assert.equal(c.length, 1); assert.equal(c[0].type, 'wol'); assert.deepEqual(c[0].args.macs, ['001122334401']);
+  assert.ok((await S.api('/api/state')).machines.find((m) => m.id === 'off1').waking); await S.sync('off1'); const l = (await S.api('/api/machine?id=off1')).live.log[0]; assert.equal(l.status, 'ok'); assert.match(l.msg, /開機了/);
+  const W = require(path.join(ROOT, 'server/wol.js'))({ state: { machines: {} }, live: new Map() }), p = W.packet('001122334401'); assert.equal(p.length, 102); assert.equal(p.toString('hex'), 'f'.repeat(12) + '001122334401'.repeat(16));
+  await S.stop();
+});
+
 test('自動更新預設關閉，之後照管理者的選擇', async () => {
   const S = await startServer({ config: { autoUpdate: true, autoUpdateAsk: undefined } }); assert.equal((await S.api('/api/update')).autoUpdate, false);
   await S.api('/api/update/settings', { autoUpdate: true }); await S.stop();

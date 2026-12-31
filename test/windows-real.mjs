@@ -54,6 +54,9 @@ try {
   const ho = await api('/api/host'); ok('伺服器頁：讀得到 C 槽、記憶體、處理器', ho.disks.some((d) => d.name === 'C:' && d.home && d.free > 0) && ho.live.mem > 0 && ho.host.ips.length > 0 && ho.sizes.all > 0, JSON.stringify(ho).slice(0, 1500));
   ok('伺服器頁：看得出自動重啟保護有在運作', ho.checks.find((c) => c.name === '自動重啟保護').st === 'ok', JSON.stringify(ho.checks));
 
+  const wolr = await api('/api/maint/run', { op: 'wol-check', ids: [id] }), wj = await until(90, async () => { const j = (await api('/api/class?page=maint')).jobs.find((x) => x.jid === wolr.jid); return j && /ok|fail/.test(j.targets[0].st) ? j.targets[0] : null; });
+  ok('遠端開機：檢查得出網卡設定', wj && wj.st === 'ok' && !/例外|error|cannot|無法/i.test(wj.msg), JSON.stringify(wj || wolr)); console.log('  ' + JSON.stringify(wj));
+
   // ---------- 伺服器當掉 ----------
   ps("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -like '*pcwtest*server.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }");
   ok('伺服器被關掉', !(await ver())); ok('看守在 5 分鐘內重新啟動伺服器', await until(330, ver), tail(DATA + '\\watch.log') + '\n' + task('PCWatch Server Watch') + '\n' + task('PCWatch Server'));
