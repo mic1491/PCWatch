@@ -737,6 +737,9 @@ func selfUpdate(ver string) {
 		}
 		h := sha256.New()
 		_, e = io.Copy(io.MultiWriter(f, h), io.LimitReader(r.Body, 100<<20))
+		if x := f.Sync(); e == nil {
+			e = x
+		}
 		f.Close()
 		if e == nil && hex.EncodeToString(h.Sum(nil)) != r.Header.Get("X-Sha256") {
 			e = fmt.Errorf("檔案驗證失敗")
@@ -755,8 +758,13 @@ func selfUpdate(ver string) {
 		if e = os.Link(self(), self()+".old"); e != nil {
 			return e
 		}
-		os.WriteFile(filepath.Join(base, "pending"), []byte(ver+" 0"), 0o600)
-		return os.Rename(nf, self())
+		if e = writeSync(filepath.Join(base, "pending"), ver+" 0"); e != nil { // 記不下來就不換，不然壞了回不來
+			return e
+		}
+		if e = os.Rename(nf, self()); e != nil {
+			os.Remove(filepath.Join(base, "pending"))
+		}
+		return e
 	}()
 	if e != nil {
 		logf("自動更新失敗：%v", e)
@@ -766,35 +774,85 @@ func selfUpdate(ver string) {
 	os.Exit(0) // 由 launchd／systemd 再啟動
 }
 
-// 更新後連續三次啟動都沒連上，就換回舊版
+// 更新後連續三次啟動都沒連上，就換回舊版。pending 檔到最後才刪，任何一步失敗或斷電，下次都會接著做
 func checkPending() {
 	p := filepath.Join(base, "pending")
 	f := strings.Fields(readTrim(p))
 	if len(f) != 2 {
 		return
 	}
-	n, _ := strconv.Atoi(f[1])
-	if n >= 3 {
+	if f[0] != Version { // 已經換回舊版，或更新時還沒換檔就中斷：只剩收尾
 		os.Remove(p)
-		if os.Rename(self()+".old", self()) == nil {
-			os.WriteFile(filepath.Join(base, "bad-version"), []byte(f[0]), 0o600)
-			logf("新版 %s 連不上伺服器，已換回舊版", f[0])
-			os.Exit(1)
-		}
+		os.Remove(self() + ".old")
+		os.Remove(self() + ".new")
 		return
 	}
+	n, _ := strconv.Atoi(f[1])
+	if n >= 3 {
+		rollback(f[0])
+	}
 	pending = true
-	os.WriteFile(p, []byte(fmt.Sprintf("%s %d", f[0], n+1)), 0o600)
-	time.AfterFunc(3*time.Minute, func() {
-		if _, e := os.Stat(p); e == nil && serverRTT() != nil { // 伺服器在、卻一直連不成功
+	if n < 3 {
+		writeSync(p, fmt.Sprintf("%s %d", f[0], n+1))
+	}
+	go func() {
+		for { // 伺服器可能剛好也在重開，所以要一直檢查，不能只看一次
+			time.Sleep(pendingEvery)
+			if _, e := os.Stat(p); e != nil {
+				return
+			}
+			if serverRTT() == nil {
+				continue // 伺服器不在，不是新版的錯
+			}
+			if n >= 3 {
+				rollback(f[0]) // 上次換不回去，再試一次
+				continue
+			}
 			os.Exit(1)
 		}
-	})
+	}()
+}
+
+var pendingEvery = 3 * time.Minute
+
+// 先記下這一版有問題，再換檔，最後才刪 pending（由換回來的舊版刪）
+func rollback(ver string) {
+	writeSync(filepath.Join(base, "bad-version"), ver)
+	if e := os.Rename(self()+".old", self()); e != nil {
+		logf("新版 %s 連不上伺服器，但換回舊版失敗：%v，稍後再試", ver, e)
+		return
+	}
+	logf("新版 %s 連不上伺服器，已換回舊版", ver)
+	os.Exit(1)
+}
+
+// 寫檔後確定存進硬碟，再換掉舊檔
+func writeSync(p, t string) error {
+	f, e := os.OpenFile(p+".tmp", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if e != nil {
+		return e
+	}
+	_, e = f.WriteString(t)
+	if x := f.Sync(); e == nil {
+		e = x
+	}
+	if x := f.Close(); e == nil {
+		e = x
+	}
+	if e != nil {
+		os.Remove(p + ".tmp")
+		return e
+	}
+	return os.Rename(p+".tmp", p)
 }
 func confirmPending() {
 	if pending {
 		pending = false
-		os.Remove(filepath.Join(base, "pending"))
+		p := filepath.Join(base, "pending")
+		if f := strings.Fields(readTrim(p)); len(f) == 2 && readTrim(filepath.Join(base, "bad-version")) == f[0] {
+			os.Remove(filepath.Join(base, "bad-version")) // 後來連上了，這一版沒有問題
+		}
+		os.Remove(p)
 		os.Remove(self() + ".old")
 	}
 }

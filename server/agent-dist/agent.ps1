@@ -471,6 +471,7 @@ function Update-Self([string]$ver, [bool]$retry = $false) {
     if (Test-Path (Join-Path $UpdDir 'pending.json')) { return }   # 上一次更新還沒確認完
     $bad = Read-UpdJson 'bad.json'
     if ($bad -and [string]$bad.ver -eq $ver -and -not $retry) { return }   # 這一版在這台失敗過
+    if (-not $script:guardOk) { return }   # 看守還沒準備好：新版萬一連不上，沒人能換回舊版，所以先不更新
     if ($script:jobs.Count) { return }   # 派送或下載還在跑，等做完再更新，免得結果不見
     if (((Get-Date) - $script:lastUpdateTry).TotalMinutes -lt 5) { return }  # 下載失敗時別每次回報都重試
     $script:lastUpdateTry = Get-Date
@@ -529,7 +530,8 @@ function Ensure-Guard {
     try {
         $g = Join-Path $Base 'guard.ps1'
         $mf = Get-Manifest $AgentVer
-        if ($mf -and [string]$mf.ver -eq $AgentVer -and $mf.files.'guard.ps1' -and (-not (Test-Path $g) -or (Get-FileSha $g) -ne [string]$mf.files.'guard.ps1')) {
+        # 這台還沒有看守：先拿伺服器現有的，不然會一直等不到、也就永遠不能更新
+        if ($mf -and ([string]$mf.ver -eq $AgentVer -or -not (Test-Path $g)) -and $mf.files.'guard.ps1' -and (-not (Test-Path $g) -or (Get-FileSha $g) -ne [string]$mf.files.'guard.ps1')) {
             $t = Join-Path $UpdDir 'guard.new.ps1'
             Get-UpdFile 'guard.ps1' $AgentVer $mf $t
             Move-Item -LiteralPath $t -Destination $g -Force -ErrorAction Stop
@@ -544,8 +546,9 @@ function Ensure-Guard {
             Register-ScheduledTask -TaskName 'PCWatch Guard' -Action $a -Trigger $tr -Principal $p -Settings $s -Force -ErrorAction Stop | Out-Null
             Write-Log '已建立看守排程'
         }
+        if ([string](Get-ScheduledTask -TaskName 'PCWatch Guard' -ErrorAction Stop).State -eq 'Disabled') { $script:guardOk = $false; Write-Log '看守排程被停用，這台先不自動更新'; return }
         $script:guardOk = $true
-    } catch { Write-Log "建立看守失敗：$($_.Exception.Message)" }
+    } catch { $script:guardOk = $false; Write-Log "建立看守失敗：$($_.Exception.Message)" }
 }
 function Get-UpdReport {
     $b = Read-UpdJson 'bad.json'

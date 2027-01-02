@@ -14,6 +14,7 @@ jobs:
         with: { node-version: 22 }
       - run: node test/run.mjs
       - run: cd agent-unix && go vet . && GOOS=darwin go vet .
+      - run: cd agent-unix && go test .
   windows:
     runs-on: windows-latest
     timeout-minutes: 60

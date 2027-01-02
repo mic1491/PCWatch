@@ -2,54 +2,66 @@
 // 有 WebGL 用 three.js（字從鍵盤飛進螢幕）；沒有、太慢或載入失敗時改用一般文字，內容相同。
 // 不用登入就看得到，所以這裡不可以放、也不可以讀取任何真實的電腦或帳號資料。
 const PROGRAMS = [
-`// 找出 50 以內的質數
-const found = []
-for (let n = 2; n <= 50; n++) {
-  if (found.every(p => n % p)) found.push(n)
-}
-print('共', found.length, '個')
-print(found.slice(0, 9).join(' '))
-print(found.slice(9).join(' '))`,
-`// 氣泡排序：每換一次就印一次
-const a = [5, 2, 4, 1, 3]
-for (let i = a.length; i > 1; i--)
-  for (let j = 1; j < i; j++)
-    if (a[j - 1] > a[j]) {
-      [a[j - 1], a[j]] = [a[j], a[j - 1]]
-      print(a.join(' '))
-    }`,
-`// 費氏數列：前兩個加起來
-let x = 0, y = 1
-for (let i = 1; i <= 12; i++) {
-  print('第', i, '個 =', y)
-  const next = x + y
-  x = y
-  y = next
-}`,
-`// 電腦自己猜數字：二分搜尋
-const goal = 1 + Math.floor(Math.random() * 100)
-let low = 1, high = 100, mid
-do {
-  mid = (low + high) >> 1
-  print('猜', mid)
-  mid < goal ? low = mid + 1 : high = mid - 1
-} while (mid !== goal)
-print('猜到了！')`,
-`// 十進位換成二進位
-for (let n = 15; n > 0; n--) {
-  const bin = n.toString(2).padStart(4, '0')
-  print(n, '=', bin)
-}`,
-`// 畢氏定理：找出整數的直角三角形
-for (let a = 1; a < 30; a++)
-  for (let b = a; b < 30; b++) {
-    const c = Math.sqrt(a * a + b * b)
-    if (c < 30 && c % 1 === 0) print(a, b, c)
-  }`,
-];
-export function run(src) {
+  (print) => {
+    // 找出 50 以內的質數
+    const found = []
+    for (let n = 2; n <= 50; n++) {
+      if (found.every(p => n % p)) found.push(n)
+    }
+    print('共', found.length, '個')
+    print(found.slice(0, 9).join(' '))
+    print(found.slice(9).join(' '))
+  },
+  (print) => {
+    // 氣泡排序：每換一次就印一次
+    const a = [5, 2, 4, 1, 3]
+    for (let i = a.length; i > 1; i--)
+      for (let j = 1; j < i; j++)
+        if (a[j - 1] > a[j]) {
+          [a[j - 1], a[j]] = [a[j], a[j - 1]]
+          print(a.join(' '))
+        }
+  },
+  (print) => {
+    // 費氏數列：前兩個加起來
+    let x = 0, y = 1
+    for (let i = 1; i <= 12; i++) {
+      print('第', i, '個 =', y)
+      const next = x + y
+      x = y
+      y = next
+    }
+  },
+  (print) => {
+    // 電腦自己猜數字：二分搜尋
+    const goal = 1 + Math.floor(Math.random() * 100)
+    let low = 1, high = 100, mid
+    do {
+      mid = (low + high) >> 1
+      print('猜', mid)
+      mid < goal ? low = mid + 1 : high = mid - 1
+    } while (mid !== goal)
+    print('猜到了！')
+  },
+  (print) => {
+    // 十進位換成二進位
+    for (let n = 15; n > 0; n--) {
+      const bin = n.toString(2).padStart(4, '0')
+      print(n, '=', bin)
+    }
+  },
+  (print) => {
+    // 畢氏定理：找出整數的直角三角形
+    for (let a = 1; a < 30; a++)
+      for (let b = a; b < 30; b++) {
+        const c = Math.sqrt(a * a + b * b)
+        if (c < 30 && c % 1 === 0) print(a, b, c)
+      }
+  },
+].map((fn) => ({ fn, src: fn.toString().split('\n').slice(1, -1).map((l) => l.replace(/^ {4}/, '')).join('\n') }));   // 畫面上的字就是這個函式自己的原始碼
+export function run(p) {
   const out = [];
-  new Function('print', src)((...a) => { if (out.length < 60) out.push(a.join(' ')); });
+  p.fn((...a) => { if (out.length < 60) out.push(a.join(' ')); });
   return out;
 }
 export const programs = PROGRAMS;
@@ -152,19 +164,19 @@ export function mount(term, { still = false, done = () => {} } = {}) {
   const say = (s) => { state.textContent = s; };
   let view = flat(code, log), dead = false, raf = 0, timer = 0, n = Math.floor(Math.random() * PROGRAMS.length), job;
   function begin() {
-    const src = PROGRAMS[n++ % PROGRAMS.length], keys = []; let at = .35;
+    const prog = PROGRAMS[n++ % PROGRAMS.length], src = prog.src, keys = []; let at = .35;
     src.split('\n').forEach((line, row) => { const kinds = tint(line); let col = 0; [...line].forEach((ch, i) => { if (ch !== ' ') { at += .026 + Math.random() * .034; keys.push({ at, ch, col, row, k: kinds[i] }); } col += wide(ch); }); at += .16; keys.push({ at, col: 0, row: row + 1 }); });
-    keys.pop(); job = { src, keys, i: 0, t0: null, end: at + .35, out: null, shown: 0, next: 0, bye: 0 }; say('輸入中');
+    keys.pop(); job = { prog, keys, i: 0, t0: null, end: at + .35, out: null, shown: 0, next: 0, bye: 0 }; say('輸入中');
   }
   function step(t) {
     const j = job; if (j.t0 === null) j.t0 = t; const s = t - j.t0; let moved = null;
     while (j.i < j.keys.length && j.keys[j.i].at <= s) { const k = j.keys[j.i++]; if (k.ch) view.put(code, k.ch, k.col, k.row, k.k); moved = k; }
     if (moved) view.cursor(code, moved.col + (moved.ch ? wide(moved.ch) : 0), moved.row);
-    if (!j.out && s > j.end) { try { j.out = run(j.src); } catch (e) { j.out = [String(e.message)]; } say('執行中'); j.next = s + .3; }   // 真的在這裡執行
+    if (!j.out && s > j.end) { try { j.out = run(j.prog); } catch (e) { j.out = [String(e.message)]; } say('執行中'); j.next = s + .3; }   // 真的在這裡執行
     if (j.out && j.shown < j.out.length && s > j.next) { j.shown++; view.out(j.out.slice(0, j.shown).slice(-outRows())); j.next = s + .2; if (j.shown === j.out.length) { say('完成'); j.bye = s + 3.2; } }
     if (j.bye && s > j.bye) { view.clear(); begin(); }
   }
-  function whole() { const j = job; for (const k of j.keys) if (k.ch) view.put(code, k.ch, k.col, k.row, k.k); const l = j.keys.at(-1); view.cursor(code, l.col + 1, l.row); view.out(run(j.src).slice(-outRows())); say('完成'); }
+  function whole() { const j = job; for (const k of j.keys) if (k.ch) view.put(code, k.ch, k.col, k.row, k.k); const l = j.keys.at(-1); view.cursor(code, l.col + 1, l.row); view.out(run(j.prog).slice(-outRows())); say('完成'); }
   function stop() { if (dead) return; dead = true; cancelAnimationFrame(raf); clearInterval(timer); view.stop(); done(); }
   const seen = () => term.isConnected && term.getClientRects().length > 0;
   const plain = () => { timer = setInterval(() => { if (!seen()) return stop(); step(performance.now() / 1000); }, 60); };

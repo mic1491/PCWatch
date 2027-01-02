@@ -1,5 +1,5 @@
 // 用 PowerShell 跑的測試。Windows 用內建的 5.1，其他系統要有 pwsh（或設 PWSH）
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http'; import crypto from 'node:crypto'; import { spawn, spawnSync } from 'node:child_process';
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http'; import crypto from 'node:crypto'; import { spawn, spawnSync } from 'node:child_process'; import { createRequire } from 'node:module';
 import { startServer, ROOT, tmp, copyServer, sleep, freePort, PW } from './lib.mjs';
 const PS = [process.env.PWSH, process.platform === 'win32' ? 'powershell.exe' : 'pwsh'].filter(Boolean).find((x) => spawnSync(x, ['-NoProfile', '-Command', '1']).status === 0);
 const env = { ...process.env, DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1' }, skip = PS ? false : '沒有 PowerShell';
@@ -57,6 +57,18 @@ exit $LASTEXITCODE`);
   await t.test('新版語法錯：試開就擋下，伺服器沒停過', async () => { const pid = fs.readFileSync(pidf, 'utf8'), r = await ps(['-File', wrap, '-Zip', 'syntax.zip']); assert.equal(r.code, 1, r.o); assert.match(prog().msg, /試開失敗/); assert.equal(await ver(), '9.1.0'); assert.equal(fs.readFileSync(pidf, 'utf8'), pid); assert.equal(JSON.parse(fs.readFileSync(path.join(inst, 'data/update-bad.json'), 'utf8').replace(/^\ufeff/, '')).ver, '9.2.0'); });
   await t.test('新版開起來沒反應：自動還原', async () => { const r = await ps(['-File', wrap, '-Zip', 'hang.zip']); assert.equal(r.code, 1, r.o); assert.match(prog().msg, /已自動還原到 9\.1\.0/); assert.equal(await ver(), '9.1.0'); });
   await t.test('下載失敗：不動', async () => { const r = await ps(['-File', wrap, '-Zip', 'none.zip']); assert.equal(r.code, 1); assert.equal(await ver(), '9.1.0'); });
+  await t.test('換檔到一半被強制中斷：記號和完整備份都在，看守放回上一版', async () => {
+    const jf = path.join(inst, 'data/update-journal.json'), sj = path.join(inst, 'server.js'), good = fs.readFileSync(sj);
+    await pkg('cut', '9.4.0', (d) => { fs.appendFileSync(path.join(d, 'server.js'), '\n// 9.4.0\n'); for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(d, `public/zz${i}.txt`), 'x'); });
+    const c = spawn(PS, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', wrap, '-Zip', 'cut.zip'], { stdio: 'ignore', env }), end = new Promise((r) => c.on('exit', r)); let n = 0;
+    while (!(fs.existsSync(jf) && fs.existsSync(path.join(inst, 'public/zz0.txt'))) && c.exitCode === null && n++ < 12000) await sleep(5);
+    c.kill('SIGKILL'); await end; assert.ok(fs.existsSync(jf), '要有換檔記號'); assert.ok(fs.readFileSync(path.join(inst, 'data/backup-prev/server.js')).equals(good), '備份是完整的舊版');
+    const w = createRequire(import.meta.url)(path.join(inst, 'watch.js')); assert.equal(w.repair(inst), true); assert.ok(fs.readFileSync(sj).equals(good)); assert.equal(fs.readFileSync(path.join(inst, 'agent-dist/version.txt'), 'utf8').split(/\r?\n/)[0], '9.1.0');
+  });
+  await t.test('有上次中斷的記號時再按更新：先放回上一版，不會拿混在一起的檔案當備份', async () => {
+    const jf = path.join(inst, 'data/update-journal.json'), sj = path.join(inst, 'server.js'), good = fs.readFileSync(sj); fs.writeFileSync(sj, '壞掉'); fs.writeFileSync(jf, JSON.stringify({ from: '9.1.0', to: '9.4.0', pid: 999999, at: Date.now() }));
+    const r = await ps(['-File', wrap, '-Zip', 'good.zip']); assert.equal(r.code, 0, r.o); assert.match(r.o, /已放回上一版/); assert.ok(!fs.existsSync(jf)); assert.ok(fs.readFileSync(path.join(inst, 'data/backup-prev/server.js')).equals(good)); assert.equal(await ver(), '9.1.0');
+  });
   await t.test('手動還原上一版', async () => { await ps(['-File', wrap, '-Zip', 'good.zip']); const r = await ps(['-File', wrap, '-Rollback']); assert.equal(r.code, 0, r.o); assert.equal(await ver(), '9.1.0'); });
   await sleep(200);
 });

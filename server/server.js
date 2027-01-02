@@ -3,6 +3,8 @@
 // 只用 Node.js 內建模組，不需要 npm install。
 const AUTHOR = 'Matt@IT診療室';
 const http = require('http');
+const clean = require('./clean.js');
+const { pipeline } = require('stream/promises');
 const https = require('https');
 const net = require('net');
 const fs = require('fs');
@@ -132,6 +134,11 @@ try {
   if (fs.existsSync(STATE_FILE)) state = Object.assign(state, JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')));
 } catch (e) { console.error('state.json 讀取失敗，改用空白資料：', e.message); }
 let dirty = false;
+// 舊資料也過濾一次：0.9.40 以前沒有檢查學生端送來的內容
+for (const [id, m] of Object.entries(state.machines)) {
+  if (!clean.okId(id) || !clean.isObj(m) || m.id !== id) { delete state.machines[id]; dirty = true; console.error('移除識別碼不正確的電腦資料'); continue; }
+  if (m.inv) m.inv = clean.inv(m.inv);
+}
 function save() {
   if (!dirty || frozen) return;
   dirty = false;
@@ -394,41 +401,46 @@ function classClean() {
 setInterval(() => { try { classSweep(); } catch (e) { console.error('教室工作檢查失敗', e.message); } }, 5000).unref();
 setInterval(() => { try { classClean(); } catch (e) { console.error('教室檔案清理失敗', e.message); } }, 3600000).unref();
 setTimeout(() => { try { classClean(); } catch {} }, 5000).unref();
-function classPublic(page, by) {   // by：只看這個人送出的（老師）
+function classPublic(page, t) {   // t：老師。只看自己送出的，而且只列出現在還歸他管的電腦
   const now = Date.now();
   return {
-    jobs: state.classJobs.filter((j) => (j.page || 'class') === page && (!by || j.by === by)).map((j) => ({
+    jobs: state.classJobs.filter((j) => (j.page || 'class') === page && (!t || (j.by === t.u && Object.keys(j.targets).some((id) => acc.sees(t, id))))).map((j) => ({
       jid: j.jid, at: j.at, kind: j.kind, kname: maint.OPS[j.kind] ? maint.OPS[j.kind].n : '', title: j.title, open: !!j.open, size: (j.files || []).reduce((a, f) => a + f.size, 0),
-      targets: Object.entries(j.targets).map(([id, t]) => ({ id, name: state.machines[id] ? state.machines[id].label || state.machines[id].name : '（已刪除）', online: !!state.machines[id] && now - (state.machines[id].lastSeen || 0) < ONLINE_MS, st: t.st, msg: t.msg })),
+      targets: Object.entries(j.targets).filter(([id]) => !t || acc.sees(t, id)).map(([id, x]) => ({ id, name: state.machines[id] ? state.machines[id].label || state.machines[id].name : '（已刪除）', online: !!state.machines[id] && now - (state.machines[id].lastSeen || 0) < ONLINE_MS, st: x.st, msg: x.msg })),
     })),
     apps: state.classApps, maxFile: MAX_PKG,
   };
 }
-// 收上傳檔案，存到 data/class/<fid>；失敗時已回覆錯誤並回傳 null
+// 收上傳檔案。寫不進去（硬碟滿、資料夾不見）只算這一筆失敗，不能拖垮伺服器；失敗時已回覆錯誤並回傳 null
+async function saveUpload(req, res, fp) {
+  const hash = crypto.createHash('sha256'); let size = 0;
+  try {
+    await pipeline(req, async function* (src) {
+      for await (const c of src) {
+        size += c.length;
+        if (size > MAX_PKG) throw Object.assign(new Error(`檔案太大（單檔上限 ${Math.round(MAX_PKG / 1048576)}MB）`), { mine: true });
+        hash.update(c); yield c;
+      }
+      if (!size) throw Object.assign(new Error('檔案是空的'), { mine: true });
+    }, fs.createWriteStream(fp));
+    return { size, sha: hash.digest('hex') };
+  } catch (e) {
+    fs.unlink(fp, () => {});
+    if (!e.mine) console.error('上傳存檔失敗', e.message);
+    if (!res.destroyed) send(res, e.mine ? 400 : 500, { error: e.mine ? e.message : e.code === 'ENOSPC' ? '伺服器硬碟滿了，檔案沒有存進去' : '檔案存不進伺服器，請再試一次' }, { Connection: 'close' });
+    return null;
+  }
+}
+// 讀檔回傳；檔案臨時不見或讀不到時只斷這一筆
+function pipeFile(fp, res) { const rs = fs.createReadStream(fp); rs.on('error', (e) => { console.error('讀檔失敗', e.message); res.destroy(); }); res.on('close', () => rs.destroy()); rs.pipe(res); }
 async function recvFile(req, res, url) {
   const rel = cleanRel(url.searchParams.get('rel'));
   if (!rel) { req.resume(); send(res, 400, { error: '檔名不能用' }); return null; }
-  const fid = rand(10), fp = path.join(CLASS_DIR, fid), hash = crypto.createHash('sha256');
-  let size = 0;
-  const ws = fs.createWriteStream(fp);
-  const werr = new Promise((_, rej) => ws.once('error', rej)); werr.catch(() => {});
-  try {
-    for await (const c of req) {
-      size += c.length;
-      if (size > MAX_PKG) throw new Error(`檔案太大（單檔上限 ${Math.round(MAX_PKG / 1048576)}MB）`);
-      hash.update(c);
-      if (!ws.write(c)) await Promise.race([new Promise((ok) => ws.once('drain', ok)), werr]);
-    }
-    await Promise.race([new Promise((ok) => ws.end(ok)), werr]);
-  } catch (e) {
-    ws.destroy(); fs.unlink(fp, () => {});
-    if (!res.destroyed) send(res, 400, { error: e.message || '上傳失敗' }, { Connection: 'close' });
-    return null;
-  }
-  return { fid, info: { rel, size, sha: hash.digest('hex'), at: Date.now() } };
+  const fid = rand(10), f = await saveUpload(req, res, path.join(CLASS_DIR, fid));
+  return f && { fid, info: { rel, size: f.size, sha: f.sha, at: Date.now() } };
 }
 async function classApi(p, req, res, url, me) {
-  if (p === '/api/class' && req.method === 'GET') return send(res, 200, classPublic(url.searchParams.get('page') || 'class', me.role === 'admin' ? '' : me.u));
+  if (p === '/api/class' && req.method === 'GET') return send(res, 200, classPublic(url.searchParams.get('page') || 'class', me.role === 'admin' ? null : me));
   if (p === '/api/class/scan' && req.method === 'GET') return send(res, 200, { apps: (live.get(str(url.searchParams.get('id'), 64)) || {}).apps || null });
   if (req.method !== 'POST') return send(res, 404, { error: 'not found' });
   if (p === '/api/class/upload') {
@@ -576,8 +588,8 @@ async function agentSync(req, res) {
   if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
   let b;
   try { b = await readJson(req, 4e6); } catch { return send(res, 400, { error: 'bad json' }); }
-  const id = str(b.id, 64);
-  if (!id) return send(res, 400, { error: 'no id' });
+  const id = b && b.id;
+  if (!clean.okId(id)) return send(res, 400, { error: 'bad id' });
   const now = Date.now();
 
   let m = state.machines[id];
@@ -604,15 +616,15 @@ async function agentSync(req, res) {
   if (m.lastIp !== L.ip) m.lastIp = L.ip;
   dirty = true;
 
-  if (b.inv && typeof b.inv === 'object') { m.inv = b.inv; m.invAt = now; delete m.invStale; }
-  if (b.stat && typeof b.stat === 'object') L.stat = b.stat;
+  if (clean.isObj(b.inv)) { m.inv = b.inv = clean.inv(b.inv); m.invAt = now; delete m.invStale; }
+  if (clean.isObj(b.stat)) L.stat = b.stat = clean.stat(b.stat); else delete b.stat;
   if (b.net) {
     L.net = { rx: Math.max(0, +b.net.rx || 0), tx: Math.max(0, +b.net.tx || 0) };
     L.hist.push([now, L.net.rx, L.net.tx]);
     if (L.hist.length > 360) L.hist.splice(0, L.hist.length - 360); // 約 30 分鐘
   }
-  if (Array.isArray(b.procs)) { L.procs = b.procs.slice(0, 1000); L.procsAt = now; }
-  if (Array.isArray(b.conns)) { L.conns = b.conns.slice(0, 200); }
+  if (Array.isArray(b.procs)) { L.procs = b.procs = clean.procs(b.procs); L.procsAt = now; } else delete b.procs;
+  if (Array.isArray(b.conns)) L.conns = clean.conns(b.conns);
   try { mem.onSync(m, b); } catch (e) { console.error('記憶體分析失敗', e.message); }
   if (b.act && typeof b.act === 'object') {
     L.act = { fg: str(b.act.fg, 300), idle: Math.max(0, parseInt(b.act.idle, 10) || 0), wins: (Array.isArray(b.act.wins) ? b.act.wins : []).slice(0, 40).map((w) => str(w, 300)), at: now };
@@ -862,7 +874,7 @@ async function api(req, res, url) {
     const fp = path.join(PKG_DIR, pkg.pkgId);
     if (!fs.existsSync(fp)) return send(res, 404, { error: 'file gone' });
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': pkg.size });
-    return fs.createReadStream(fp).pipe(res);
+    return pipeFile(fp, res);
   }
   if (p === '/api/agent/seen') {   // 安裝程式用來確認這台有沒有真的連上來
     if (!safeEq(req.headers['x-agent-key'], config.agentKey)) return send(res, 401, { error: 'bad key' });
@@ -1092,16 +1104,8 @@ async function api(req, res, url) {
     if (!name) return send(res, 400, { error: '缺少名稱' });
     const pkgId = rand(10);
     const fp = path.join(PKG_DIR, pkgId);
-    const hash = crypto.createHash('sha256');
-    let size = 0, bad = false;
-    const ws = fs.createWriteStream(fp);
-    await new Promise((resolve) => {
-      req.on('data', (c) => { size += c.length; if (size > MAX_PKG) { bad = true; req.destroy(); ws.destroy(); } else { hash.update(c); ws.write(c); } });
-      req.on('end', () => { ws.end(resolve); });
-      req.on('error', () => { bad = true; try { ws.destroy(); } catch {} resolve(); });
-    });
-    if (bad || !size) { try { fs.unlinkSync(fp); } catch {} return send(res, 400, { error: bad ? `檔案太大（上限 ${Math.round(MAX_PKG / 1048576)}MB）` : '檔案是空的' }); }
-    state.packages[pkgId] = { pkgId, name, fname, type, iargs, size, sha: hash.digest('hex'), at: Date.now() };
+    const f = await saveUpload(req, res, fp); if (!f) return;
+    state.packages[pkgId] = { pkgId, name, fname, type, iargs, size: f.size, sha: f.sha, at: Date.now() };
     dirty = true;
     return send(res, 200, { ok: true, pkgId });
   }
@@ -1217,17 +1221,13 @@ async function api(req, res, url) {
   if (p === '/api/setup/vnc-upload' && req.method === 'POST') {
     const fname = str(url.searchParams.get('name'), 120).trim();
     if (!/\.exe$/i.test(fname)) return send(res, 400, { error: '只接受 UltraVNC 的 .exe 安裝檔' });
-    try { for (const n of fs.readdirSync(VNC_DIR)) fs.unlinkSync(path.join(VNC_DIR, n)); } catch {}
-    const fp = path.join(VNC_DIR, 'UltraVNC_setup.exe');
-    let size = 0, bad = false;
-    const ws = fs.createWriteStream(fp);
-    await new Promise((resolve) => {
-      req.on('data', (c) => { size += c.length; if (size > MAX_PKG) { bad = true; req.destroy(); ws.destroy(); } else ws.write(c); });
-      req.on('end', () => ws.end(resolve));
-      req.on('error', () => { bad = true; try { ws.destroy(); } catch {} resolve(); });
-    });
-    if (bad || !size) { try { fs.unlinkSync(fp); } catch {} return send(res, 400, { error: bad ? `檔案太大（上限 ${Math.round(MAX_PKG / 1048576)}MB）` : '檔案是空的' }); }
-    return send(res, 200, { ok: true, size });
+    // 先收到暫存檔，收好才換掉原本的，上傳失敗時舊的還在
+    const tmp = path.join(DATA, 'vnc-upload.tmp'), f = await saveUpload(req, res, tmp); if (!f) return;
+    try {
+      for (const n of fs.readdirSync(VNC_DIR)) fs.unlinkSync(path.join(VNC_DIR, n));
+      fs.renameSync(tmp, path.join(VNC_DIR, 'UltraVNC_setup.exe'));
+    } catch (e) { fs.unlink(tmp, () => {}); return send(res, 500, { error: '檔案存不進去：' + e.message }); }
+    return send(res, 200, { ok: true, size: f.size });
   }
   if (p === '/api/setup/vnc-clear' && req.method === 'POST') {
     try { for (const n of fs.readdirSync(VNC_DIR)) fs.unlinkSync(path.join(VNC_DIR, n)); } catch {}
@@ -1314,9 +1314,13 @@ const handler = async (req, res) => {
     const st = STATIC[url.pathname];
     if (st) {
       const hdr = { 'Content-Type': st[1], 'Cache-Control': st[2] || 'no-store' };
-      if (st[1].startsWith('text/html')) hdr['X-Frame-Options'] = 'DENY';
-      res.writeHead(200, hdr);
-      return fs.createReadStream(path.join(PUB, st[0])).pipe(res);
+      if (!st[1].startsWith('text/html')) { const fp = path.join(PUB, st[0]); if (!fs.existsSync(fp)) return send(res, 404, { error: 'not found' }); res.writeHead(200, hdr); return pipeFile(fp, res); }
+      // 只准執行頁面裡原本就有的程式：就算有漏網的內容被放進畫面，瀏覽器也不會執行它
+      const html = fs.readFileSync(path.join(PUB, st[0]), 'utf8').replace(/\r\n?/g, '\n');
+      const ok = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((x) => `'sha256-${crypto.createHash('sha256').update(x[1]).digest('base64')}'`).join(' ');
+      hdr['X-Frame-Options'] = 'DENY';
+      hdr['Content-Security-Policy'] = `default-src 'self'; script-src 'self' ${ok}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+      res.writeHead(200, hdr); return res.end(html);
     }
     send(res, 404, { error: 'not found' });
   } catch (e) {
@@ -1373,7 +1377,7 @@ function handleVnc(req, socket) {
   let tcp = null, buf = Buffer.alloc(0), closed = false, pend = [], waiter = null;
   const removeWaiter = () => { if (waiter) { clearTimeout(waiter.timer); relayWaiters.delete(waiter.token); waiter = null; } };
   const shut = () => { if (closed) return; closed = true; off(); audit.add({ u: me.u, name: me.name, ip: uip, act: '遠端控制', info: t0 ? `用了 ${Math.max(1, Math.round((Date.now() - t0) / 60000))} 分鐘` : '', pcs: [mname], ok: !!t0, err: t0 ? undefined : '沒有連上' }); removeWaiter(); try { if (tcp) tcp.destroy(); } catch {} try { socket.destroy(); } catch {} };
-  off = acc.onKick(me.u, () => shut());
+  off = acc.onEnd(req, () => shut());
   if (m.plat) { vncFail(m.id, platNo(m)); return shut(); }
   const attach = (sock, how) => {
     if (closed) { try { sock.destroy(); } catch {} return; }

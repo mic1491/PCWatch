@@ -16,7 +16,7 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 function create(ctx) {
   const { config, saveConfig, hashPw, checkPw, genPw, send, readJson, str, rand, state, clientIp, getCookie, audit, logEvent, adoptReset } = ctx;
-  const sessions = new Map(), fails = new Map(), closers = new Map();
+  const sessions = new Map(), fails = new Map();
   const fail = (m, code = 400) => { const e = new Error(m); e.user = code; return e; };
   if (!Array.isArray(config.accounts)) { config.accounts = [{ u: MAIN, name: '管理員', role: 'admin', groups: [], at: Date.now() }]; saveConfig(); }
   if (!config.accounts.some((a) => a.u === MAIN)) config.accounts.unshift({ u: MAIN, name: '管理員', role: 'admin', groups: [], at: Date.now() });
@@ -36,15 +36,15 @@ function create(ctx) {
     const sid = getCookie(req, 'pcw_sid'), s = sid && sessions.get(sid);
     if (!s) return null;
     const a = find(s.u);
-    if (s.exp < Date.now() || !a || a.off) { sessions.delete(sid); return null; }
+    if (s.exp < Date.now() || !a || a.off) { end(sid); return null; }
     return a;
   }
-  // 停用、重設密碼、刪除：馬上登出，連開著的遠端控制也關掉
-  function kick(u, keep) {
-    for (const [k, s] of sessions) if (s.u === u && k !== keep) sessions.delete(k);
-    if (!keep) for (const f of closers.get(u) || []) { try { f(); } catch {} }
-  }
-  const onKick = (u, f) => { if (!closers.has(u)) closers.set(u, new Set()); closers.get(u).add(f); return () => closers.get(u).delete(f); };
+  // 一個登入結束（登出、到期、停用、改密碼）：它開著的遠端控制也一起切斷
+  function end(sid) { const s = sessions.get(sid); sessions.delete(sid); if (s) closeAll(s); }
+  function closeAll(s) { for (const f of [...s.open]) { try { f(); } catch {} } s.open.clear(); }
+  function kick(u, keep) { for (const [k, s] of sessions) if (s.u === u && k !== keep) end(k); }
+  const onEnd = (req, f) => { const s = sessions.get(getCookie(req, 'pcw_sid')); if (!s) { setImmediate(f); return () => {}; } s.open.add(f); return () => s.open.delete(f); };
+  setInterval(() => { const now = Date.now(); for (const [k, s] of sessions) if (s.exp < now) end(k); }, 15000).unref();
   const cookie = (sid, age) => ({ 'Set-Cookie': `pcw_sid=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}` });
 
   // 驗證碼前後各放寬 30 秒；同一組不能用第二次。備用碼用過就刪
@@ -74,15 +74,15 @@ function create(ctx) {
       if (!codeOk(a, b.code)) return bad('驗證碼錯誤', '驗證碼不對，請等下一組再試', { need: 'code' });
     }
     clear(ip, u);
-    const now = Date.now(), sid = rand(24); for (const [k, s] of sessions) if (s.exp < now) sessions.delete(k);
-    sessions.set(sid, { u, exp: now + TTL, ip }); a.last = now; saveConfig();
+    const now = Date.now(), sid = rand(24); for (const [k, s] of sessions) if (s.exp < now) end(k);
+    sessions.set(sid, { u, exp: now + TTL, ip, open: new Set() }); a.last = now; saveConfig();
     logEvent('login', '', '管理者登入', { ip }); audit.add({ u, name: a.name, ip, act: '登入', info: '', pcs: [], ok: true });
     return send(res, 200, { ok: true }, cookie(sid, TTL / 1000));
   }
   function logout(req, res) {
     const sid = getCookie(req, 'pcw_sid'), a = current(req);
     if (a) audit.add({ u: a.u, name: a.name, ip: clientIp(req), act: '登出', info: '', pcs: [], ok: true });
-    sessions.delete(sid); return send(res, 200, { ok: true }, cookie('', 0));
+    end(sid); return send(res, 200, { ok: true }, cookie('', 0));
   }
 
   // ---------- 老師的範圍 ----------
@@ -144,7 +144,7 @@ function create(ctx) {
           if (x && role !== 'admin' && x.u === a.u) throw fail('不能把自己改成老師，請由另一位管理員來改');
           let pw; const y = x || { u, at: Date.now() };
           if (role !== 'admin' && y.totp) delete y.totp;   // 老師沒有驗證碼的設定頁，留著會改不了
-          Object.assign(y, { name, role, groups }); if (!x) { pw = genPw(10); setPw(y, pw); y.must = true; config.accounts.push(y); } else if (role !== 'admin') for (const f of closers.get(u) || []) { try { f(); } catch {} }
+          Object.assign(y, { name, role, groups }); if (!x) { pw = genPw(10); setPw(y, pw); y.must = true; config.accounts.push(y); } else if (role !== 'admin') for (const z of sessions.values()) if (z.u === u) closeAll(z);
           saveConfig(); return send(res, 200, { ok: true, password: pw });
         }
         if (!x) throw fail('找不到這個帳號');
@@ -159,7 +159,7 @@ function create(ctx) {
     } catch (e) { if (e.user) return send(res, e.user, { error: e.message }); throw e; }
   }
   const count = () => [...sessions.values()].filter((s) => s.exp > Date.now()).length;
-  return { current, login, logout, api, sees, onKick, find, count };
+  return { current, login, logout, api, sees, onEnd, find, count };
 }
 // 老師能傳的檔案：文件、圖片、影音、壓縮檔、課堂作品。沒列出來的一律不行
 const DOCS = new Set('doc docx xls xlsx ppt pptx pps ppsx odt ods odp pdf txt rtf csv md jpg jpeg png gif bmp webp svg heic mp3 wav m4a ogg mp4 mov avi wmv mkv webm zip 7z rar psd ai xd blend sb2 sb3 ino html htm css ttf otf srt'.split(' '));

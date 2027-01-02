@@ -54,16 +54,58 @@ function Invoke-Node([string]$node, [string[]]$argv, [int]$sec, [string]$cwd) {
     } catch { return @{ ok = $false; text = $_.Exception.Message } }
     finally { Remove-Item $o, $e -Force -ErrorAction SilentlyContinue }
 }
-function Copy-Over([string]$from) {
-    Get-ChildItem -Path $from -Force | Where-Object { $_.Name -ne 'data' -and $_.Name -ne '.ver' } | ForEach-Object {
-        $dst = Join-Path $serverDir $_.Name
-        if ($_.PSIsContainer) {
-            New-Item -ItemType Directory -Force -Path $dst | Out-Null
-            Copy-Item -Path (Join-Path $_.FullName '*') -Destination $dst -Recurse -Force
-        } else {
-            Copy-Item -Path $_.FullName -Destination $dst -Force
-        }
+# 寫好暫存檔、確定存進硬碟，再一次換掉原檔。中途斷電時，每個檔案只會是完整的舊檔或完整的新檔
+function Copy-Safe([string]$src, [string]$dst) {
+    $tmp = "$dst.pcwnew"
+    $in = [IO.File]::Open($src, 'Open', 'Read', 'ReadWrite')
+    try {
+        $out = [IO.File]::Open($tmp, 'Create', 'Write', 'None')
+        try { $in.CopyTo($out); $out.Flush($true) } finally { $out.Dispose() }
+    } finally { $in.Dispose() }
+    try {
+        if ([IO.File]::Exists($dst)) { [IO.File]::Replace($tmp, $dst, [NullString]::Value) } else { [IO.File]::Move($tmp, $dst) }
+    } catch {   # 防毒或別的程式正開著舊檔時不能整個換，改用覆蓋
+        Copy-Item -LiteralPath $tmp -Destination $dst -Force -ErrorAction Stop
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
     }
+}
+# 把整個程式資料夾複製過去（不含 data）。版本檔最後才換
+function Copy-Tree([string]$from, [string]$to) {
+    $from = (Get-Item -LiteralPath $from -Force).FullName.TrimEnd('\', '/')
+    $all = @(Get-ChildItem -LiteralPath $from -Force | Where-Object { $_.Name -ne 'data' -and $_.Name -ne '.ver' } | ForEach-Object {
+        if ($_.PSIsContainer) { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Force } else { $_ }
+    } | Where-Object { $_.Name -notlike '*.pcwnew' } | Sort-Object { $_.Name -eq 'version.txt' })
+    foreach ($f in $all) {
+        $dst = Join-Path $to $f.FullName.Substring($from.Length + 1)
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
+        Copy-Safe $f.FullName $dst
+    }
+}
+function Copy-Over([string]$from) { Copy-Tree $from $serverDir }
+
+# 換檔記號：開始換檔前寫下，確認看板正常後才刪。斷電後記號還在，看守（watch.js）就會把上一版放回去
+$journal = Join-Path $dataDir 'update-journal.json'
+function Start-Journal([string]$from, [string]$to) {
+    $t = @{ from = $from; to = $to; pid = $PID; at = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) } | ConvertTo-Json -Compress
+    $b = (New-Object Text.UTF8Encoding $false).GetBytes($t)
+    $f = [IO.File]::Open("$journal.tmp", 'Create', 'Write', 'None')
+    try { $f.Write($b, 0, $b.Length); $f.Flush($true) } finally { $f.Dispose() }
+    Move-Item -LiteralPath "$journal.tmp" -Destination $journal -Force -ErrorAction Stop
+}
+function Stop-Journal { Remove-Item -LiteralPath $journal -Force -ErrorAction SilentlyContinue }
+# 上次換到一半就中斷：先放回上一版。這時絕不能重新備份，不然會把新舊混在一起的檔案當成好的備份
+function Repair-Interrupted {
+    if (-not (Test-Path $journal)) { return }
+    $o = $null; try { $o = Get-Content -LiteralPath $journal -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+    if ($o -and $o.pid -and [int]$o.pid -ne $PID) {
+        $p = Get-Process -Id ([int]$o.pid) -ErrorAction SilentlyContinue
+        if ($p -and $p.ProcessName -match '^(powershell|pwsh)$' -and $p.StartTime.ToUniversalTime() -le [DateTimeOffset]::FromUnixTimeMilliseconds([int64]$o.at).UtcDateTime) { throw '另一個更新正在進行，請等它完成' }
+    }
+    if (-not (Test-Path (Join-Path $backupDir 'server.js'))) { throw '上次更新中斷，而且找不到上一版的備份，請重新下載完整程式覆蓋' }
+    Log '上次更新到一半中斷，先放回上一版…'
+    Copy-Over $backupDir
+    Stop-Journal
+    Log '已放回上一版'
 }
 function Stop-Server {
     Stop-ScheduledTask -TaskName 'PCWatch Server' -ErrorAction SilentlyContinue
@@ -92,8 +134,11 @@ function Test-Server([int]$sec, [string]$ver) {
 }
 function Get-BackupVer { try { return ((Get-Content (Join-Path $backupDir '.ver') -TotalCount 1 -ErrorAction Stop) -join '').Trim() } catch { return '' } }
 
-try { Set-Content -Path $lockFile -Value (Get-Date).ToString('s') -Encoding ASCII } catch {}
 $script:node = Get-NodeExe
+if (-not $Rollback) {
+    try { Repair-Interrupted } catch { Progress 'error' 0 "更新失敗：$($_.Exception.Message)" $false; Log "更新失敗：$($_.Exception.Message)"; exit 1 }
+}
+try { Set-Content -Path $lockFile -Value (Get-Date).ToString('s') -Encoding ASCII } catch {}
 
 # ---------- 還原上一版（手動） ----------
 if ($Rollback) {
@@ -104,8 +149,10 @@ if ($Rollback) {
         Progress 'apply' 40 '還原上一版中…'
         Log "開始還原上一版$(if ($bv) { "（$bv）" })…"
         $hasTask = (Test-ServerTask) -and -not $NoRestart
+        Start-Journal '' $bv
         if ($hasTask) { Stop-Server }
         Copy-Over $backupDir
+        Stop-Journal
         if ($hasTask) {
             Progress 'restart' 85 '重新啟動伺服器…'; Start-Server; Restart-Tray
             $t = Test-Server 90 ''
@@ -160,20 +207,26 @@ try {
     $curVerNow = ''
     $curVerFile = Join-Path $serverDir 'agent-dist\version.txt'
     if (Test-Path $curVerFile) { $curVerNow = ((Get-Content $curVerFile -TotalCount 1) -join '').Trim() }
+    # 先備份到旁邊，全部核對過才取代舊的備份
+    $bk = Join-Path $dataDir 'backup-new'
+    if (Test-Path $bk) { Remove-Item $bk -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $bk | Out-Null
+    Copy-Tree $serverDir $bk
+    $n0 = (Get-Item -LiteralPath $bk).FullName.Length + 1
+    $saved = @(Get-ChildItem -LiteralPath $bk -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($n0) })
+    foreach ($n in @('server.js', 'agent-dist\agent.ps1', 'public\index.html')) { if (-not (Test-Path (Join-Path $bk $n))) { throw "備份目前版本失敗（缺少 $n），先不更新" } }
+    foreach ($n in $saved) {
+        if ((Get-FileHash -LiteralPath (Join-Path $serverDir $n)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $bk $n)).Hash) { throw "備份目前版本失敗（$n），先不更新" }
+    }
+    Set-Content -Path (Join-Path $bk '.ver') -Value $curVerNow -Encoding ASCII
     if (Test-Path $backupDir) { Remove-Item $backupDir -Recurse -Force }
-    New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
-    Get-ChildItem -Path $serverDir -Force | Where-Object { $_.Name -ne 'data' } | ForEach-Object {
-        Copy-Item -Path $_.FullName -Destination (Join-Path $backupDir $_.Name) -Recurse -Force
-    }
-    foreach ($n in @('server.js', 'agent-dist\agent.ps1', 'public\index.html')) {
-        if ((Get-FileHash (Join-Path $serverDir $n)).Hash -ne (Get-FileHash (Join-Path $backupDir $n)).Hash) { throw "備份目前版本失敗（$n），先不更新" }
-    }
-    Set-Content -Path (Join-Path $backupDir '.ver') -Value $curVerNow -Encoding ASCII
+    Move-Item -LiteralPath $bk -Destination $backupDir -ErrorAction Stop
     Log "已備份目前版本（$curVerNow）供還原"
     Progress 'backup' 55 '已備份目前版本，準備套用…'
 
     Progress 'apply' 70 '暫停服務、套用新檔…'
     $hasTask = (Test-ServerTask) -and -not $NoRestart
+    Start-Journal $curVerNow $newVer
     $script:applied = $true   # 從這裡開始出錯就要還原
     if ($hasTask) { Log '暫停 PCWatch Server 服務…'; Stop-Server }
     Copy-Over $srcServer   # 不會動到 data/（設定、紀錄、套件、憑證）
@@ -187,6 +240,7 @@ try {
         Log "看板確認正常 $($t.text)"
     }
     $script:applied = $false
+    Stop-Journal
 
     # 0.9.7～0.9.11 用過的 8788 埠已改走看板埠，把當時開的防火牆規則和 .bat 收掉
     Remove-NetFirewallRule -DisplayName 'PCWatch Reverse VNC' -ErrorAction SilentlyContinue
@@ -228,6 +282,7 @@ try {
             Log '自動還原上一版…'
             if ($hasTask) { Stop-Server }
             Copy-Over $backupDir
+            Stop-Journal
             if ($hasTask) { Start-Server; Restart-Tray; $t = Test-Server 90 ''; if (-not $t.ok) { throw "看板還是打不開：$($t.text)" } }
             $msg = "$msg。已自動還原到 $curVerNow，伺服器照常運作"
             Log "已自動還原到 $curVerNow"

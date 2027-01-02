@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { createRequire } from 'node:module'; import { spawnSync } from 'node:child_process'; import { pathToFileURL } from 'node:url';
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import crypto, { createHash } from 'node:crypto'; import net from 'node:net'; import { createRequire } from 'node:module'; import { spawnSync } from 'node:child_process'; import { pathToFileURL } from 'node:url';
 import { startServer, sleep, tmp, copyServer, ROOT, http, PW } from './lib.mjs';
 const require = createRequire(import.meta.url);
 const VER = fs.readFileSync(path.join(ROOT, 'server/agent-dist/version.txt'), 'utf8').split(/\r?\n/)[0].trim();
@@ -306,8 +306,60 @@ test('外觀：登入頁的裝飾不連外、不放真實資料，登入欄位�
 
 test('外觀：終端機的程式真的能跑、不碰網路和帳號，動畫檔由自己的伺服器提供', async () => {
   const { run, programs } = await import(pathToFileURL(path.join(ROOT, 'server/public/login-term.js')).href); assert.ok(programs.length >= 5);
-  for (const p of programs) { const out = run(p); assert.ok(out.length >= 3 && out.length < 60, p); assert.doesNotMatch(p, /fetch|document|window|cookie|localStorage|import|api/); assert.ok(p.split('\n').length <= 9, '最多 9 行，不然會超出畫面'); }
+  for (const p of programs) { const out = run(p); assert.ok(out.length >= 3 && out.length < 60, p.src); assert.doesNotMatch(p.src, /fetch|document|window|cookie|localStorage|import|api/); assert.ok(p.src.split('\n').length <= 9, '最多 9 行，不然會超出畫面'); }
   assert.ok(programs.some((p) => run(p).includes('29 31 37 41 43 47'))); assert.ok(programs.some((p) => run(p).at(-1) === '1 2 3 4 5'));
   const S = await startServer({ login: false }); for (const f of ['/login-term.js', '/three.js']) { const r = await fetch(S.base + f); assert.equal(r.status, 200, f); assert.match(r.headers.get('content-type'), /javascript/); assert.ok((await r.text()).length > 1000); }
   await S.api('/api/login', { user: 'admin', password: PW }); assert.equal((await S.api('/api/appearance', { layout: 'school', color: 'gray', name: '測試' })).layout, 'school'); await S.stop();
+});
+
+// ---------- 0.9.40：外部審查找到的問題，每一項都留一個測試 ----------
+test('學生端回報的內容：識別碼不對就拒收，數字和文字都先過濾，網頁只准執行自己的程式', async () => {
+  const S = await startServer(), T = '"><u>x</u>';
+  for (const id of ['x" a="1', '<b>', '__proto__', '', 5, { a: 1 }, 'a'.repeat(65)]) { const r = await S.raw('/api/agent/sync', { method: 'POST', headers: { 'X-Agent-Key': S.key }, body: JSON.stringify({ id, name: 'N' }) }); assert.equal(r.status, 400, String(id)); }
+  await S.raw('/api/agent/sync', { method: 'POST', headers: { 'X-Agent-Key': S.key }, body: 'null' });
+  await S.sync('f1', { stat: { cpu: T, memTotal: T, cSize: '12.5', uptimeH: [1], user: { a: 1 } }, procs: [{ n: 'a.exe', p: T, m: T }, null, 5], conns: [{ proc: 'a', remote: 'b', pid: T }], inv: { os: { a: 1 }, cores: T, ramGB: 16, disks: { id: 'C:', size: T, free: 3 }, software: 'x', nics: [null, { ip: '1.2.3.4', prefix: T }], sec: { av: [{ name: 'A', enabled: 1 }] } } });
+  const m = (await S.api('/api/state')).machines.find((x) => x.id === 'f1'); assert.ok(m); assert.ok(!JSON.stringify([m.cpu, m.mem]).includes('<'));
+  const d = await S.api('/api/machine?id=f1'), inv = d.inv || d.machine.inv; assert.equal(inv.cores, null); assert.equal(inv.ramGB, 16); assert.equal(inv.os, ''); assert.deepEqual(inv.disks, [{ id: 'C:', size: null, free: 3 }]); assert.equal(inv.nics[0].prefix, null); assert.equal(inv.sec.av[0].enabled, true);
+  for (const u of ['/', '/remote.html']) { const r = await S.raw(u); if (r.status !== 200) continue; const c = r.headers.get('content-security-policy'), h = await r.text(); assert.match(c, /object-src 'none'/); assert.doesNotMatch(c, /script-src[^;]*unsafe/); const js = [...h.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].filter((x) => x[1].trim()); assert.ok(js.length); for (const x of js) assert.ok(c.includes(createHash('sha256').update(x[1]).digest('base64')), u); assert.doesNotMatch(h.replace(/<script[\s\S]*?<\/script>/g, ''), /<[^>]+\son\w+=/); }
+  await S.stop();
+  const f = path.join(S.dir, 'data/state.json'), st = JSON.parse(fs.readFileSync(f, 'utf8')); st.machines['bad"id'] = { id: 'bad"id', name: 'X' }; st.machines.f1.inv.cores = T; fs.writeFileSync(f, JSON.stringify(st));
+  const N = await startServer({ dir: S.dir, port: S.port }), l = (await N.api('/api/state')).machines; assert.deepEqual(l.map((x) => x.id), ['f1']); await N.stop();
+});
+
+test('上傳時寫不進硬碟：只有這一筆失敗，伺服器照常運作', async () => {
+  const S = await startServer(), up = async (u, body = 'echo') => (await S.raw(u, { method: 'POST', headers: { cookie: S.cookie }, body })).status;
+  assert.equal(await up('/api/package?name=a&fname=a.bat', ''), 400); assert.equal(await up('/api/package?name=a&fname=a.bat'), 200);
+  for (const d of ['packages', 'class']) fs.rmSync(path.join(S.dir, 'data', d), { recursive: true });
+  assert.equal(await up('/api/package?name=a&fname=a.bat'), 500); assert.equal(await up('/api/class/upload?rel=a.txt'), 500);
+  const V = path.join(S.dir, 'data/vnc'); fs.mkdirSync(V, { recursive: true }); fs.writeFileSync(path.join(V, 'UltraVNC_setup.exe'), 'old'); assert.equal(await up('/api/setup/vnc-upload?name=a.exe', ''), 400); assert.equal(fs.readFileSync(path.join(V, 'UltraVNC_setup.exe'), 'utf8'), 'old', '上傳失敗時舊的還在');
+  assert.equal(await up('/api/setup/vnc-upload?name=a.exe', 'new'), 200); assert.equal(fs.readFileSync(path.join(V, 'UltraVNC_setup.exe'), 'utf8'), 'new');
+  await sleep(300); assert.equal((await S.raw('/api/health')).status, 200); assert.equal(S.proc.exitCode, null); await S.stop();
+});
+
+test('登入結束就切斷遠端控制；別的登入不受影響；老師收回教室後看不到舊紀錄', async (t) => {
+  const vs = net.createServer((s) => { s.on('data', (d) => s.write(d)); s.on('error', () => {}); });
+  if (!await new Promise((r) => { vs.once('error', () => r(false)); vs.listen(5900, '127.0.0.1', () => r(true)); })) return t.skip('5900 埠被占用');
+  const S = await startServer(); await S.sync('v1');
+  const login = async (user, password) => (await S.raw('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user, password }) })).headers.get('set-cookie').split(';')[0];
+  const vnc = (cookie) => new Promise((ok, no) => http.get(S.base + '/api/vnc?id=v1', { headers: { cookie, Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version': '13' } }).on('upgrade', (r, s) => { s.on('error', () => {}); s.on('data', () => {}); s.on('close', () => { s.gone = true; }); ok(s); }).on('response', (r) => no(new Error('狀態 ' + r.statusCode))).on('error', no));
+  const a = await login('admin', PW), b = await login('admin', PW), wa = await vnc(a), wb = await vnc(b); await sleep(300); assert.ok(!wa.gone && !wb.gone);
+  await S.raw('/api/logout', { headers: { cookie: a } }); await sleep(400); assert.ok(wa.gone, '登出的那個要斷'); assert.ok(!wb.gone, '另一個登入不受影響'); wb.destroy(); vs.close();
+  await S.sync('r1'); await S.sync('r2'); for (const id of ['r1', 'r2']) await S.api('/api/meta', { id, group: id === 'r1' ? '甲班' : '乙班' });
+  const { password } = await S.api('/api/accounts/save', { u: 'wang', name: 'W', role: 'teacher', groups: ['甲班', '乙班'], isNew: true }), H = { cookie: await login('wang', password), 'Content-Type': 'application/json' }, P = (u, x) => S.raw(u, { method: 'POST', headers: H, body: JSON.stringify(x) });
+  await P('/api/password', { old: password, new: 'Teach-only-1' }); await P('/api/class/send', { ids: ['r1'], kind: 'open', target: 'https://example.com' }); await P('/api/class/send', { ids: ['r1', 'r2'], kind: 'open', target: 'https://example.com' });
+  const jobs = async () => (await (await S.raw('/api/class', { headers: H })).json()).jobs.map((j) => j.targets.map((x) => x.id)); assert.deepEqual(await jobs(), [['r1', 'r2'], ['r1']]);
+  await S.api('/api/accounts/save', { u: 'wang', name: 'W', role: 'teacher', groups: ['乙班'] }); assert.deepEqual(await jobs(), [['r2']]); await S.stop();
+});
+
+test('更新換檔到一半中斷：看守放回上一版，做到一半再中斷也能接著做', async () => {
+  const { interrupted, repair } = require(path.join(ROOT, 'server/watch.js')), now = Date.now(), j = { pid: 9, at: now - 60000 };
+  assert.equal(interrupted(null, now, 0, () => true), false); assert.equal(interrupted(j, now, now - 9e6, () => true), false, '更新程式還在跑，不能插手'); assert.equal(interrupted(j, now, now - 9e6, () => false), true); assert.equal(interrupted(j, now, now - 5000, () => true), true, '電腦重開過'); assert.equal(interrupted({ pid: 9, at: now - 4e6 }, now, 0, () => true), true);
+  const d = path.join(tmp('jr'), 'server'); copyServer(d); const D = path.join(d, 'data'), bk = path.join(D, 'backup-prev'); fs.mkdirSync(D, { recursive: true }); copyServer(bk); fs.writeFileSync(path.join(bk, '.ver'), VER); fs.writeFileSync(path.join(D, 'keep.json'), '1');
+  const jf = path.join(D, 'update-journal.json'), mess = () => { fs.writeFileSync(path.join(d, 'server.js'), 'new'); fs.writeFileSync(path.join(d, 'rollout.js'), ''); fs.rmSync(path.join(d, 'public/index.html'), { force: true }); fs.writeFileSync(path.join(d, 'agent-dist/version.txt'), '9.9.9\n'); fs.writeFileSync(jf, JSON.stringify({ from: VER, to: '9.9.9', pid: 999999, at: Date.now() })); fs.writeFileSync(path.join(D, 'update.lock'), 'x'); };
+  const same = (...f) => f.every((n) => fs.readFileSync(path.join(d, n)).equals(fs.readFileSync(path.join(ROOT, 'server', n)))), ALL = ['server.js', 'rollout.js', 'public/index.html', 'agent-dist/version.txt'];
+  mess(); assert.equal(repair(d, Date.now(), 0, () => true), false); assert.ok(!same('server.js'), '更新還在跑時不動');
+  // 資料夾擋住其中一個檔：放到一半失敗，記號要留著
+  fs.mkdirSync(path.join(d, 'public/index.html')); assert.throws(() => repair(d)); assert.ok(fs.existsSync(jf)); fs.rmSync(path.join(d, 'public/index.html'), { recursive: true });
+  assert.equal(repair(d), true); assert.ok(same(...ALL)); assert.ok(!fs.existsSync(jf)); assert.ok(!fs.existsSync(path.join(D, 'update.lock'))); assert.equal(fs.readFileSync(path.join(D, 'keep.json'), 'utf8'), '1'); assert.match(JSON.parse(fs.readFileSync(path.join(D, 'update-progress.json'), 'utf8')).msg, /已自動放回/); assert.equal(repair(d), false);
+  const S = await startServer({ dir: d }); await S.stop();
 });

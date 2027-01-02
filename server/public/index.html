@@ -1351,8 +1351,8 @@ const gb = (v) => (v >= 10 ? Math.round(v) : v);
 const osShort = (m) => { if (m.plat) { const y = /^(\S+).*?(?:\s(\d+)(?:\.(\d+))?[\d.]*)?$/.exec((m.os || '').replace(/^(Red Hat|Linux) /, '')); return !y ? '' : m.plat === 'mac' ? `macOS ${y[2] || ''}`.trim() : [y[1], y[2] ? y[2] + (y[3] ? '.' + y[3] : '') : ''].join(' ').trim(); } const x = /Windows\s+(Server\s+\d+|\d+(?:\.\d+)?)/i.exec(m.os || ''); if (!x) return ''; const v = /\b(\d\dH\d|\d{4})$/.exec(m.os); return /^Server/i.test(x[1]) ? x[1] : 'Win ' + x[1] + (v ? ' ' + v[1] : ''); };
 const osTag = (m) => { const t = osShort(m); return t ? `<span class="osv" title="${esc(m.os)}${m.osb ? `（組建 ${esc(m.osb)}）` : ''}">${esc(t)}</span>` : ''; };
 function card(m) {
-  const cpu = m.cpu ?? 0, mem = m.mem ?? 0;
-  return `<div class="pc ${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}">
+  const cpu = +m.cpu || 0, mem = +m.mem || 0;
+  return `<div class="pc ${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${esc(m.id)}">
     <div class="top"><span class="pcic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg><span class="dot ${m.online ? 'on' : ''}"></span>${m.alerts ? `<span class="alert" title="${m.alerts} 則待處理警示">${m.alerts}</span>` : ''}</span><span class="nmw"><span class="nm" title="${esc(m.name)}">${esc(m.label || m.name)}</span><span class="usrr"><span class="usr">${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : m.waking ? '開機中…' : '離線 · ' + ago(m.lastSeen)}</span>${osTag(m)}</span></span><input type="checkbox" title="勾選後可一次對多台下指令" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></div>
     ${multiIp(m) ? `${m.label ? `<div class="meta">${esc(m.name)}</div>` : ''}<div class="meta ips">${ipTags(m)}</div>` : `<div class="meta">${esc(m.ip)}${m.label ? ' · ' + esc(m.name) : ''}</div>`}
     ${m.online ? `<div class="fg" title="${esc(m.fg)}"><i class="win"></i>${m.fg ? esc(m.fg) : '<span class="muted">—</span>'}${m.idle != null && m.idle >= 300 ? ` <span class="idle">閒置 ${Math.round(m.idle / 60)} 分</span>` : ''}</div>
@@ -1364,9 +1364,9 @@ function card(m) {
 // 條列式：一台一行，台數多時用。沒手動選過的話，超過 24 台自動用條列
 function viewMode() { let v = ''; try { v = localStorage.getItem('pcwView') || ''; } catch {} return v || (machines.length > 24 ? 'list' : 'card'); }
 function row(m) {
-  const cpu = m.cpu ?? 0, mem = m.mem ?? 0, idle = m.online && m.idle != null && m.idle >= 300;
+  const cpu = +m.cpu || 0, mem = +m.mem || 0, idle = m.online && m.idle != null && m.idle >= 300;
   const pct = (v, hi) => m.online ? `<span class="lp"><i><b class="${v > hi ? 'hi' : ''}" style="width:${v}%"></b></i>${v}%</span>` : '';
-  return `<tr class="${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}">
+  return `<tr class="${m.online ? '' : 'offline'} ${selected.has(m.id) ? 'sel' : ''}" data-id="${esc(m.id)}">
     <td class="ck"><input type="checkbox" aria-label="勾選這台電腦" ${selected.has(m.id) ? 'checked' : ''}></td>
     <td class="ln" title="${esc(m.name)}${m.os ? `\n${esc(m.os)}` : ''}"><span class="dot ${m.online ? 'on' : ''}"></span><b>${esc(m.label || m.name)}</b>${m.alerts ? ` <span class="tag kill">⚠ ${m.alerts}</span>` : ''}</td>
     <td>${m.online ? esc(m.user ? m.user.replace(/^.*\\/, '') : '沒有人登入') : m.waking ? '開機中…' : '離線 · ' + ago(m.lastSeen)}</td>
@@ -1615,9 +1615,9 @@ function renderInfo(d, s, m, inv, st) {
   const act = d.live.act;
   const disks = (inv.disks || []).map((x) => {
     const h = (inv.health || []).find((y) => true);
-    return `${esc(x.d)} 共 ${x.size} GB，剩 ${x.free} GB${x.free / x.size < 0.1 ? ' <span class="tag fail">空間不足</span>' : ''}`;
+    return `${esc(x.d)} 共 ${esc(x.size)} GB，剩 ${esc(x.free)} GB${x.free / x.size < 0.1 ? ' <span class="tag fail">空間不足</span>' : ''}`;
   }).join('<br>');
-  const health = (inv.health || []).map((h) => `${esc(h.name)} ${h.size} GB <span class="tag ${h.health === 'Healthy' ? 'ok' : 'fail'}">${esc(h.health || '?')}</span> <span class="muted">${esc(h.type || '')}</span>`).join('<br>');
+  const health = (inv.health || []).map((h) => `${esc(h.name)} ${esc(h.size)} GB <span class="tag ${h.health === 'Healthy' ? 'ok' : 'fail'}">${esc(h.health || '?')}</span> <span class="muted">${esc(h.type || '')}</span>`).join('<br>');
   const nics = (inv.nics || []).map((n) => `<b>${esc(n.name)}</b> ${esc(n.status)} ${esc(n.speed)}<br><code>${esc(n.mac)}</code> ${esc(n.ip)}<br><span class="muted">${esc(n.desc)}</span>`).join('<br>');
   const monitors = (inv.monitors || []).map((x) => `${esc(x.maker)} ${esc(x.model || '螢幕')}${x.res ? ' · ' + esc(x.res) : ''}${x.serial ? ' <span class="muted">序號 ' + esc(x.serial) + '</span>' : ''}`).join('<br>');
   const printers = (inv.printers || []).map((x) => `${esc(x.name)}${x.default ? ' <span class="tag ok">預設</span>' : ''}${x.network ? ' <span class="muted">網路</span>' : ''}`).join('<br>');
@@ -1632,7 +1632,7 @@ function renderInfo(d, s, m, inv, st) {
   const wuHtml = sec.lastUpdate ? `${esc(sec.lastUpdate)}${wuDays != null ? ` <span class="tag ${wuDays > 60 ? 'fail' : wuDays > 30 ? 'warn' : 'ok'}">${wuDays} 天前</span>` : ''}` : '—';
   const wgHtml = wg.count == null ? '<span class="muted">還沒檢查，到「維護」的「更新」按一下檢查</span>'
     : wg.count === 0 ? '<span class="tag ok">都是最新</span>'
-    : `<span class="tag warn">${wg.count} 個可更新</span>${(wg.items && wg.items.length) ? `<details style="margin-top:4px"><summary>看清單</summary>${wg.items.map((x) => `${esc(x.n)} <span class="muted">${esc(x.cur)} → ${esc(x.avail)}</span>`).join('<br>')}</details>` : ''}`;
+    : `<span class="tag warn">${esc(wg.count)} 個可更新</span>${(wg.items && wg.items.length) ? `<details style="margin-top:4px"><summary>看清單</summary>${wg.items.map((x) => `${esc(x.n)} <span class="muted">${esc(x.cur)} → ${esc(x.avail)}</span>`).join('<br>')}</details>` : ''}`;
   $('#t-info').innerHTML = `
   <div class="panel kv adm"><dl>
     <dt>標籤</dt><dd><input type="text" id="mLabel" value="${esc(m.label)}" placeholder="例：圖書館 19 號"></dd>
@@ -1648,15 +1648,15 @@ function renderInfo(d, s, m, inv, st) {
   <div class="panel"><h3>系統</h3><dl>
     <dt>電腦名稱</dt><dd>${esc(inv.name || m.name)}${inv.domain ? ' <span class="muted">（' + esc(inv.domain) + '）</span>' : ''}</dd>
     <dt>${U ? '系統' : 'Windows'}</dt><dd>${esc(inv.os)} ${esc(inv.ver)} <span class="muted">組建 ${esc(inv.build)} · ${esc(inv.arch)}</span></dd>
-    ${U ? `<dt>已開機</dt><dd>${st.uptimeH != null ? st.uptimeH + ' 小時' : '—'}</dd>` : `<dt>安裝日期</dt><dd>${esc(inv.installed)}</dd>
-    <dt>開機時間</dt><dd>${esc(inv.boot)}${st.uptimeH != null ? ` <span class="muted">（已開 ${st.uptimeH} 小時）</span>` : ''}</dd>`}
+    ${U ? `<dt>已開機</dt><dd>${st.uptimeH != null ? esc(st.uptimeH) + ' 小時' : '—'}</dd>` : `<dt>安裝日期</dt><dd>${esc(inv.installed)}</dd>
+    <dt>開機時間</dt><dd>${esc(inv.boot)}${st.uptimeH != null ? ` <span class="muted">（已開 ${esc(st.uptimeH)} 小時）</span>` : ''}</dd>`}
     <dt>登入者</dt><dd>${esc(st.user || '沒有人登入')}</dd>
   </dl></div>
   <div class="panel"><h3>硬體</h3><dl>
     <dt>廠牌型號</dt><dd>${esc(inv.maker)} ${esc(inv.model)}</dd>
     <dt>序號</dt><dd>${esc(inv.serial)}</dd>
-    <dt>CPU</dt><dd>${esc(inv.cpu)} <span class="muted">${inv.cores || ''} 核 ${inv.threads || ''} 緒</span>　目前 ${st.cpu ?? '—'}%</dd>
-    <dt>記憶體</dt><dd>${inv.ramGB || '—'} GB　目前用了 ${st.memUsed ? (st.memUsed / 1024).toFixed(1) + ' GB' : '—'}</dd>
+    <dt>CPU</dt><dd>${esc(inv.cpu)} <span class="muted">${esc(inv.cores || '')} 核 ${esc(inv.threads || '')} 緒</span>　目前 ${esc(st.cpu ?? '—')}%</dd>
+    <dt>記憶體</dt><dd>${esc(inv.ramGB || '—')} GB　目前用了 ${st.memUsed ? (st.memUsed / 1024).toFixed(1) + ' GB' : '—'}</dd>
     ${U ? '' : `<dt>顯示卡</dt><dd>${(inv.gpu || []).map(esc).join('<br>')}</dd>`}
     <dt>硬碟</dt><dd>${disks || '—'}</dd>
     ${U ? '' : `<dt>硬碟健康</dt><dd>${health || '—'}</dd>
@@ -1693,11 +1693,11 @@ function renderProcs() {
   const list = (L.procs || []).filter((p) => (!onlyUser || p.s > 0) && (!q || p.n.toLowerCase().includes(q)))
     .sort((a, b) => b.m - a.m);
   $('#pAt').textContent = L.procsAt ? `${list.length} 個 · 更新於 ${ago(L.procsAt)}` : '等待電腦回報…';
-  $('#pBody').innerHTML = list.map((p) => `<tr><td title="${esc(p.n)}">${esc(p.n)}</td><td>${p.p}</td><td>${esc((p.u || '').replace(/^.*\\/, ''))}</td><td class="num">${(+p.m || 0).toFixed(1)} MB</td><td class="num">${(+p.c || 0).toFixed(1)}</td>
-    <td><button class="danger" data-kill="${p.p}" data-n="${esc(p.n)}">結束</button> <button class="adm" data-bl="${esc(p.n)}">加入黑名單</button></td></tr>`).join('') ||
+  $('#pBody').innerHTML = list.map((p) => `<tr><td title="${esc(p.n)}">${esc(p.n)}</td><td>${+p.p}</td><td>${esc((p.u || '').replace(/^.*\\/, ''))}</td><td class="num">${(+p.m || 0).toFixed(1)} MB</td><td class="num">${(+p.c || 0).toFixed(1)}</td>
+    <td><button class="danger" data-kill="${+p.p}" data-n="${esc(p.n)}">結束</button> <button class="adm" data-bl="${esc(p.n)}">加入黑名單</button></td></tr>`).join('') ||
     '<tr><td colspan="6" class="muted">沒有資料</td></tr>';
   const conns = curData.live.conns || [];
-  $('#cBody').innerHTML = conns.map((c) => `<tr><td>${esc(c.proc)}</td><td>${c.pid}</td><td><code>${esc(c.remote)}</code></td></tr>`).join('') ||
+  $('#cBody').innerHTML = conns.map((c) => `<tr><td>${esc(c.proc)}</td><td>${+c.pid}</td><td><code>${esc(c.remote)}</code></td></tr>`).join('') ||
     '<tr><td colspan="3" class="muted">沒有對外連線</td></tr>';
 }
 $('#pq').oninput = renderProcs; $('#pUser').onchange = renderProcs;
@@ -1775,13 +1775,13 @@ function renderWall() {
   const ids = list.map((m) => m.id).join(',');
   if (grid.dataset.ids !== ids) {
     grid.dataset.ids = ids;
-    grid.innerHTML = list.map((m) => `<div class="wtile" data-id="${m.id}">
+    grid.innerHTML = list.map((m) => `<div class="wtile" data-id="${esc(m.id)}">
       <div class="ph" data-ph>尚未截圖</div>
       <div class="cap"><span class="nm">${esc(m.label || m.name)}</span><span class="muted" data-cap></span></div>
       <div class="wfg" data-fg></div></div>`).join('');
   }
   for (const m of list) {
-    const tile = grid.querySelector(`.wtile[data-id="${m.id}"]`); if (!tile) continue;
+    const tile = grid.querySelector(`.wtile[data-id="${CSS.escape(m.id)}"]`); if (!tile) continue;
     const fgEl = tile.querySelector('[data-fg]'); if (fgEl) fgEl.textContent = m.fg || '—';
     const cap = tile.querySelector('[data-cap]');
     if (m.shotAt) {
@@ -1977,7 +1977,7 @@ function tpDetail() {
   D.innerHTML = `<div class="clsrow"><h3 style="margin:0">${esc(tpZName(z))}</h3><button class="mini" id="tpRen">改名稱</button></div>
     <div class="tpinfo">${info('對外 IP', z.pub || '沒有經過分享器')}${info('網段', z.sub)}${info('閘道', z.gw)}${info('閘道 MAC', z.gwMac)}${info('DNS', z.dns)}${info('目前流量', `↓ ${fmtB(sum((x) => x.rx))}　↑ ${fmtB(sum((x) => x.tx))}`)}</div>
     ${z.down ? '<div class="wbar">這一區的電腦幾乎同時離線，可能是分享器或網路線的問題</div>' : ''}${cl.length ? `<div class="wbar">IP 重複：${cl.map((x) => esc(x.name + ' ' + x.ip)).join('、')}</div>` : ''}${slow.length ? `<div class="wbar">網路線只跑 100 Mbps 以下：${slow.map((x) => esc(x.name)).join('、')}。可能是線材、接頭或交換器太舊</div>` : ''}
-    <div class="mtbl"><table><tr><th>電腦</th><th>連線方式</th><th>IP</th><th>MAC</th><th>到伺服器</th><th>流量</th><th>換過位置</th></tr>${pcs.map((x) => `<tr><td><button class="mini" data-pc="${x.id}">${esc(x.name)}</button>${x.laptop ? ' <span class="muted">筆電</span>' : ''}${x.on ? '' : `<div class="muted">離線，${ago(x.last)}</div>`}</td><td>${x.wifi === true ? '無線' : x.wifi === false ? '有線' : '—'} <span class="${x.slow ? 'low' : 'muted'}">${esc(x.speed)}</span></td><td>${esc(x.ip)} <span class="muted">${x.dhcp === true ? '自動' : x.dhcp === false ? '固定' : ''}</span></td><td class="muted">${esc(x.mac)}</td><td>${x.rtt == null ? '—' : x.rtt + ' ms'}</td><td class="muted">${x.on ? `↓ ${fmtB(x.rx)} ↑ ${fmtB(x.tx)}` : ''}</td><td class="muted">${x.prev ? `${new Date(x.prev.at).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' })} 從 ${esc(x.prev.name)}` : ''}</td></tr>`).join('')}</table></div>`;
+    <div class="mtbl"><table><tr><th>電腦</th><th>連線方式</th><th>IP</th><th>MAC</th><th>到伺服器</th><th>流量</th><th>換過位置</th></tr>${pcs.map((x) => `<tr><td><button class="mini" data-pc="${esc(x.id)}">${esc(x.name)}</button>${x.laptop ? ' <span class="muted">筆電</span>' : ''}${x.on ? '' : `<div class="muted">離線，${ago(x.last)}</div>`}</td><td>${x.wifi === true ? '無線' : x.wifi === false ? '有線' : '—'} <span class="${x.slow ? 'low' : 'muted'}">${esc(x.speed)}</span></td><td>${esc(x.ip)} <span class="muted">${x.dhcp === true ? '自動' : x.dhcp === false ? '固定' : ''}</span></td><td class="muted">${esc(x.mac)}</td><td>${x.rtt == null ? '—' : x.rtt + ' ms'}</td><td class="muted">${x.on ? `↓ ${fmtB(x.rx)} ↑ ${fmtB(x.tx)}` : ''}</td><td class="muted">${x.prev ? `${new Date(x.prev.at).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' })} 從 ${esc(x.prev.name)}` : ''}</td></tr>`).join('')}</table></div>`;
 }
 async function tpRename(key, old) { const n = prompt('要叫什麼名字？（例：三樓電腦教室。留空＝恢復原本的）', old || ''); if (n === null) return; try { await api('/api/topo/name', { key, name: n }); loadTopo(); } catch (e) { toast('失敗：' + e.message); } }
 $('#tpBox').onclick = (e) => { const z = e.target.closest('[data-z]'), p = e.target.closest('[data-p]'); if (z) { tpSel = tpSel === z.dataset.z ? '' : z.dataset.z; tpDraw(); tpDetail(); if (tpSel) $('#tpDet').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } else if (p) tpRename(p.dataset.p, TP.pubs[p.dataset.p.slice(2)]); };
@@ -2118,7 +2118,7 @@ async function loadRollout() {
     const st = s.stopped ? '<span class="tag fail">有電腦退回，已停止</span>' : !s.old ? '<span class="tag ok">全部都是最新版</span>' : s.released ? `<span class="tag ok">已放給全部</span> 還有 ${s.old} 台等開機後更新` : s.trial.length ? `<span class="tag warn">試用中</span> 其他 ${s.total - s.trial.length} 台先不更新` : `<span class="tag warn">等你選試用電腦</span> ${s.old} 台還是舊版`;
     const row = (t) => {
       const x = t.test, tt = x ? (x.st === 'wait' ? `測試退回中，已經 ${roAgo(x.at)}（最久約 15 分鐘，這段時間會離線）` : x.st === 'ok' ? `測試退回成功，花了 ${Math.max(1, Math.round((x.done - x.at) / 60000))} 分鐘` : '測試退回超過 30 分鐘才有回應，請看這台的紀錄') : '';
-      return `<tr><td>${esc(t.name)}${t.online ? '' : ' <span class="muted">離線</span>'}</td><td>${t.done ? `<span class="tag ok">已更新</span>${t.at ? ` <span class="muted">${roAgo(t.at)}前</span>` : ''}` : `<span class="muted">${esc(t.ver || '—')}，等待更新</span>`}${tt ? `<div class="muted">${esc(tt)}</div>` : ''}</td><td>${k === 'win' && t.done ? `<button class="mini" data-rot="${esc(t.id)}" data-n="${esc(t.name)}" ${t.guard && t.online && !(x && x.st === 'wait') ? '' : 'disabled'}>測試退回</button>` : ''}</td></tr>`;
+      return `<tr><td>${esc(t.name)}${t.online ? '' : ' <span class="muted">離線</span>'}</td><td>${t.done ? `<span class="tag ok">已更新</span>${t.at ? ` <span class="muted">${roAgo(t.at)}前</span>` : ''}` : `<span class="muted">${esc(t.ver || '—')}，等待更新</span>${k === 'win' && t.online && !t.guard ? '<div class="muted">自動退回的保護還沒準備好</div>' : ''}`}${tt ? `<div class="muted">${esc(tt)}</div>` : ''}</td><td>${k === 'win' && t.done ? `<button class="mini" data-rot="${esc(t.id)}" data-n="${esc(t.name)}" ${t.guard && t.online && !(x && x.st === 'wait') ? '' : 'disabled'}>測試退回</button>` : ''}</td></tr>`;
     };
     return `<div style="margin:12px 0"><b>${T[k]}　${esc(s.cur)}</b>　${st}
       ${s.trial.length ? `<div class="mtbl"><table><tr><th>試用電腦</th><th>狀態</th><th></th></tr>${s.trial.map(row).join('')}</table></div>` : ''}

@@ -68,7 +68,7 @@ $child = Join-Path $tmp 'child.ps1'
 function Run-Update([string]$ver, [string]$srv, [string]$extra = '') {
     @"
 `$Base = '$B'; `$UpdDir = '$U'; `$TrayFile = '$TD/tray.ps1'; `$Server = '$srv'; `$Key = '$Key'; `$AgentVer = 'v1'; `$script:jobs = @{}
-`$script:updatedTo = ''; `$script:lastUpdateTry = [datetime]::MinValue; `$script:beatAt = [datetime]::MinValue; `$script:confirmed = `$false
+`$script:updatedTo = ''; `$script:lastUpdateTry = [datetime]::MinValue; `$script:beatAt = [datetime]::MinValue; `$script:confirmed = `$false; `$script:guardOk = `$true
 function Write-Log(`$t) { Write-Output "LOG `$t" }
 function Stop-Tray { }
 function Start-Process { Write-Output 'RESTART' }
@@ -83,6 +83,8 @@ function New-UpdCase { New-Case; Remove-Item "$U/pending.json"; Remove-Item "$U/
 New-Case; New-UpdCase; $o = Run-Update $Ver $Url
 Check '正常更新：換上新版、留下舊版、記下待確認' ($o -match 'RESTART' -and (T "$B/version.txt") -like "$Ver*" -and (T "$U/old/agent.ps1") -eq 'OLD' -and (T "$TD/tray.ps1") -match 'PCWatch' -and (T "$U/pending.json") -match [regex]::Escape($Ver))
 Check '換上的檔案和伺服器相同' ((Get-FileHash "$B/agent.ps1").Hash -eq (Get-FileHash (Join-Path $root 'agent/agent.ps1')).Hash)
+New-UpdCase; $o = Run-Update $Ver $Url '$script:guardOk = $false'
+Check '看守還沒準備好：不更新' ($o -notmatch 'RESTART' -and (T "$B/agent.ps1") -eq 'OLD' -and -not (Test-Path "$U/pending.json"))
 $bads = @{ 'badsha' = '驗證失敗'; 'badsyntax' = '內容有錯'; 'cut' = '驗證失敗|更新失敗'; 'badver' = '版本' }
 foreach ($m in $bads.Keys) {
     New-UpdCase; $o = Run-Update "x-$m" "$Url/__bad"
