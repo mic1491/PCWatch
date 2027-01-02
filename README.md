@@ -51,6 +51,36 @@ pcwatch/
 3. 系統管理員身分執行 `setup-server.ps1`（開機自動執行＋防火牆＋托盤）。
 </details>
 
+### 伺服器裝在 Linux、macOS 或 Docker（0.9.41 起）
+
+功能和 Windows 版相同，用同一份程式。學生電腦不分伺服器是哪一種。目前只有 HTTP，只適合校內網路。
+
+**Linux（Ubuntu、Debian 等有 systemd 的）、macOS**：在終端機貼上這行，最後會顯示網址、帳號和密碼（只出現一次）。
+
+```
+curl -fsSL https://raw.githubusercontent.com/mic1491/PCWatch/main/server/install-unix.sh | sudo sh
+```
+
+- 裝在 `/opt/pcwatch-server`，自己帶 Node.js，不動系統原本的。用專用帳號執行，開機自動啟動，當掉或卡住會自己重開。
+- 更新和還原可以在看板按，也可以用指令：`sudo pcwatch-server` 後面加 `status`、`update`、`rollback`、`restart`、`password`（重設密碼）、`log`、`uninstall`（資料會保留）。
+- Linux 的時區要設成台北，不然排程時間會差 8 小時。Mac 要關掉自動睡眠。
+
+**Docker（只支援 Linux 主機）**：下載 [`compose.yaml`](compose.yaml) 放進一個空資料夾，在裡面執行：
+
+```
+docker compose up -d
+docker compose logs pcwatch    # 第一次的管理密碼在這裡，登入後請改掉
+```
+
+- 資料在同一個資料夾的 `data`。更新：`docker compose build --pull && docker compose up -d`。
+- 一定要用主機網路（檔案裡已設好），所以 Mac、Windows 上的 Docker 不適用。
+
+**從 Windows 搬過來**
+1. 舊看板「備份」按立即備份，下載備份檔。派送的安裝檔不在備份裡，要另外複製 `server\data\packages`，或搬完再上傳。
+2. 關掉舊伺服器，把新主機的 IP 改成和舊的一樣。兩台不可以同時開著。
+3. 裝好新的，到「備份」上傳備份檔還原，之後用原本的帳號密碼登入。
+- 舊伺服器有開 HTTPS 的話，先不要搬，這個情況還沒測過。
+
 ## 二、裝學生電腦
 
 **準備（只要做一次）**
