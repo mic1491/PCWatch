@@ -14,6 +14,9 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 const DATA = path.join(__dirname, 'data');
+// 伺服器是怎麼跑起來的：win（Windows）、service（Linux、macOS 系統服務）、docker、manual（自己在終端機執行）
+const RUN = process.platform === 'win32' ? 'win' : ['service', 'docker'].includes(process.env.PCWATCH_RUN) ? process.env.PCWATCH_RUN : 'manual';
+const REQ_DIR = path.join(__dirname, '..', 'req');
 const PKG_DIR = path.join(DATA, 'packages');
 fs.mkdirSync(PKG_DIR, { recursive: true });
 const VNC_DIR = path.join(DATA, 'vnc');
@@ -1175,13 +1178,13 @@ async function api(req, res, url) {
     });
   }
   if (p === '/api/update' && req.method === 'GET') {
-    const vm = versionMeta();
-    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate === true, progress: updateProgress(), ...backupInfo() });
+    const vm = versionMeta(); updBusy();
+    return send(res, 200, { ...updateState, mode: RUN, cant: cantUpdate(), curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate === true, progress: updateProgress(), ...backupInfo() });
   }
   if (p === '/api/update/check' && req.method === 'POST') {
     await checkGithubUpdate({ autoApply: false });
     const vm = versionMeta();
-    return send(res, 200, { ...updateState, curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate === true });
+    return send(res, 200, { ...updateState, mode: RUN, cant: cantUpdate(), curVer: vm.version, curDate: vm.date, autoUpdate: config.autoUpdate === true, ...backupInfo() });
   }
   if (p === '/api/update/apply' && req.method === 'POST') {
     const r = triggerServerUpdate();
@@ -1446,7 +1449,7 @@ if (process.argv.includes('--init')) {
 }
 if (!server) server = http.createServer(handler);
 global.__scheme = scheme;
-const host = require('./host.js')({ DATA, state, config, onlineMs: ONLINE_MS, readData, backupLast: () => backup.last(), version: () => versionMeta().version, port: () => PORT, https: scheme === 'https', relays: () => relayN });
+const host = require('./host.js')({ DATA, state, config, onlineMs: ONLINE_MS, readData, backupLast: () => backup.last(), version: () => versionMeta().version, port: () => PORT, run: RUN, https: scheme === 'https', relays: () => relayN });
 host.attach(server);
 let relayN = 0;   // 正在進行的遠端控制
 server.on('upgrade', (req, socket, head) => {
@@ -1515,9 +1518,24 @@ function updateProgress() {
   try { return JSON.parse(fs.readFileSync(PROG_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; }
 }
 function writeProgress(o) { try { fs.writeFileSync(PROG_FILE, JSON.stringify(o)); } catch {} }
+// 更新結束（成功或失敗）就解除「更新中」，不然失敗一次之後要重開伺服器才能再更新
+function updBusy() {
+  if (!updateState.updating) return false;
+  const p = updateProgress(), t = p ? +new Date(p.at) : 0;
+  if (p && p.id === updateState.runId && ['error', 'done'].includes(p.phase)) updateState.updating = false;
+  else if (Date.now() - Math.max(t || 0, updateState.runAt || 0) > 15 * 60000) updateState.updating = false;
+  return updateState.updating;
+}
+// Linux、macOS：伺服器沒有 root 權限，只留一張申請單，由系統服務叫 update-unix.js 處理
+function askUnix(act, id) {
+  const f = path.join(REQ_DIR, id);
+  fs.writeFileSync(f + '.tmp', JSON.stringify({ act, id })); fs.renameSync(f + '.tmp', f + '.json');
+}
+const cantUpdate = () => (RUN === 'docker' ? 'Docker 版要在主機上執行指令更新，請看「安裝說明」' : RUN === 'manual' ? '這台伺服器不是用安裝程式裝的，不能從看板更新' : RUN === 'service' && !fs.existsSync(REQ_DIR) ? '找不到更新服務，請重新執行安裝指令' : '');
 // 重新啟動伺服器（用排程工作）；不是用排程啟動的就要自己重開
 function restartServer() {
-  if (process.platform !== 'win32') return false;
+  if (RUN === 'service' || RUN === 'docker') { setTimeout(() => process.exit(0), 1500); return true; }   // 外層的 run.js 會馬上再開
+  if (RUN !== 'win') return false;
   try {
     const { spawnSync } = require('child_process');
     if (spawnSync('schtasks.exe', ['/query', '/tn', 'PCWatch Server'], { windowsHide: true, timeout: 15000 }).status !== 0) return false;
@@ -1546,16 +1564,18 @@ function ensureWatch() {
   } catch (e) { console.error('建立看守排程失敗', e.message); }
 }
 function triggerServerUpdate() {
-  if (updateState.updating) return { ok: false, error: '更新正在進行中' };
+  if (updBusy()) return { ok: false, error: '更新正在進行中' };
+  if (cantUpdate()) return { ok: false, error: cantUpdate() };
   const script = path.join(__dirname, 'update-server.ps1');
-  if (!fs.existsSync(script)) return { ok: false, error: '找不到 update-server.ps1' };
-  if (process.platform !== 'win32') return { ok: false, error: '自動更版腳本僅支援 Windows 伺服器' };
+  if (RUN === 'win' && !fs.existsSync(script)) return { ok: false, error: '找不到 update-server.ps1' };
   try { backup.run('-update'); } catch (e) { return { ok: false, error: '更新前備份失敗，先不更新：' + e.message }; }
   updateState.updating = true;
   updateState.lastError = '';
   const runId = 'u' + Date.now().toString(36);
+  updateState.runId = runId; updateState.runAt = Date.now();
   writeProgress({ id: runId, kind: 'update', phase: 'start', pct: 3, msg: '準備更新…', ok: true, ver: '', at: new Date().toISOString() });
   try {
+    if (RUN === 'service') { askUnix('update', runId); logEvent('system', '', '觸發伺服器線上更版'); return { ok: true }; }
     const child = spawn('powershell.exe', [
       '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
       '-File', script, '-Repo', GITHUB_REPO, '-ZipUrl', updateState.zipUrl, '-RunId', runId,
@@ -1570,16 +1590,18 @@ function triggerServerUpdate() {
   }
 }
 function triggerServerRollback() {
-  if (updateState.updating) return { ok: false, error: '更新正在進行中' };
+  if (updBusy()) return { ok: false, error: '更新正在進行中' };
+  if (cantUpdate()) return { ok: false, error: cantUpdate() };
   const script = path.join(__dirname, 'update-server.ps1');
-  if (!fs.existsSync(script)) return { ok: false, error: '找不到 update-server.ps1' };
-  if (process.platform !== 'win32') return { ok: false, error: '還原腳本僅支援 Windows 伺服器' };
-  if (!fs.existsSync(path.join(DATA, 'backup-prev', 'server.js'))) return { ok: false, error: '沒有可還原的備份（還沒更新過）' };
+  if (RUN === 'win' && !fs.existsSync(script)) return { ok: false, error: '找不到 update-server.ps1' };
+  if (!backupInfo().hasBackup) return { ok: false, error: '沒有可還原的備份（還沒更新過）' };
   updateState.updating = true;
   updateState.lastError = '';
   const runId = 'r' + Date.now().toString(36);
+  updateState.runId = runId; updateState.runAt = Date.now();
   writeProgress({ id: runId, kind: 'rollback', phase: 'start', pct: 5, msg: '準備還原…', ok: true, ver: '', at: new Date().toISOString() });
   try {
+    if (RUN === 'service') { askUnix('rollback', runId); logEvent('system', '', '觸發伺服器還原上一版'); return { ok: true }; }
     const child = spawn('powershell.exe', [
       '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
       '-File', script, '-Rollback', '-RunId', runId,
@@ -1595,7 +1617,7 @@ function triggerServerRollback() {
 }
 function backupInfo() {
   try {
-    const bp = path.join(DATA, 'backup-prev');
+    const bp = RUN === 'service' ? path.join(__dirname, '..', 'prev') : path.join(DATA, 'backup-prev');
     if (!fs.existsSync(path.join(bp, 'server.js'))) return { hasBackup: false, backupVer: '' };
     let v = '';
     try { v = fs.readFileSync(path.join(bp, '.ver'), 'utf8').trim(); } catch {}
@@ -1629,7 +1651,7 @@ async function checkGithubUpdate({ autoApply = false } = {}) {
     updateState.latestDate = latestDate;
     updateState.checkedAt = Date.now();
     updateState.hasUpdate = isNewerVer(latestVer, cur);
-    if (updateState.hasUpdate && autoApply && config.autoUpdate === true && !updateState.updating && (readData('update-bad.json') || {}).ver !== latestVer) {
+    if (updateState.hasUpdate && autoApply && config.autoUpdate === true && !updBusy() && !cantUpdate() && (readData('update-bad.json') || {}).ver !== latestVer) {
       console.log(`發現 GitHub 新版 ${latestVer}（目前 ${cur}），自動更新伺服器…`);
       triggerServerUpdate();
     }
@@ -1651,7 +1673,7 @@ if (SMOKE) {
   setTimeout(ensureWatch, 5000).unref(); setTimeout(srvNotify, 20000).unref();
   console.log('PCWatch 伺服器已啟動' + (scheme === 'https' ? '（HTTPS 加密）' : ''));
   for (const u of localUrls()) console.log('  看板網址：' + u);
-  console.log('  電腦端金鑰：' + config.agentKey);
+  if (RUN === 'win' || RUN === 'manual') console.log('  電腦端金鑰：' + config.agentKey);   // 服務和 Docker 會把畫面文字存成紀錄，不要把金鑰留在裡面
   console.log('  （忘記管理密碼可刪掉 data/config.json 重新產生，或用看板的「變更密碼」）');
   // 啟動 60 秒後檢查一次 GitHub 更新，之後每 6 小時檢查一次
   setTimeout(() => checkGithubUpdate({ autoApply: true }), 60 * 1000).unref();

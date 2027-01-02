@@ -83,5 +83,5 @@ async function main() {
   if (act === 'giveup') log(`一小時內已重啟 ${LIMIT} 次還是沒回應（${r.why}），先停手`);
   try { fs.writeFileSync(FILE + '.tmp', JSON.stringify(s)); fs.renameSync(FILE + '.tmp', FILE); } catch {}
 }
-module.exports = { decide, interrupted, repair };
+module.exports = { decide, interrupted, putBack, repair };
 if (require.main === module) main().catch((e) => { log('檢查失敗：' + e.message); process.exitCode = 1; });

@@ -1,0 +1,14 @@
+# PCWatch 伺服器（Docker）。把這個檔放進一個空資料夾，執行：docker compose up -d
+# 第一次的管理密碼看：docker compose logs pcwatch
+services:
+  pcwatch:
+    build:
+      context: https://github.com/mic1491/PCWatch.git#main   # 要固定版本，把 main 換成 commit 編號
+    image: pcwatch-server
+    container_name: pcwatch
+    network_mode: host          # 一定要用主機網路，不然看不到電腦真正的 IP，遠端開機也送不出去
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Taipei           # 排程用這個時區
+    volumes:
+      - ./data:/app/data        # 設定和紀錄都在這裡，更新不會動到

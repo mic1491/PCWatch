@@ -8,7 +8,7 @@ const { atomicWrite } = require('./backup.js');
 const STEP = 300000, KEEP = 7 * 86400000, GB = 2 ** 30;
 
 module.exports = function host(ctx) {
-  const { DATA, state, config, onlineMs, readData, backupLast, version, port, https, relays } = ctx;
+  const { DATA, state, config, onlineMs, readData, backupLast, version, port, run, https, relays } = ctx;
   const FILE = path.join(DATA, 'host.json');
   let hist = []; try { const h = JSON.parse(fs.readFileSync(FILE, 'utf8')); if (Array.isArray(h)) hist = h.filter((x) => Array.isArray(x) && x.length === 5 && x.every((v) => typeof v === 'number')); } catch {}
   const eld = monitorEventLoopDelay({ resolution: 20 }); eld.enable();
@@ -39,7 +39,7 @@ module.exports = function host(ctx) {
   }
   setInterval(sample, 5000).unref(); setInterval(roll, STEP).unref();
 
-  // 硬碟：Windows 找 C 到 Z，其他系統看根目錄。沒回應的（例如斷線的網路磁碟）不要拖住看板
+  // 硬碟：Windows 找 C 到 Z；其他系統看根目錄，資料放在別顆硬碟時也看那一顆。沒回應的（例如斷線的網路磁碟）不要拖住看板
   let disks = [], sizes = null, slowAt = 0, slowBusy = false;
   const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms, null))]);
   async function dirSize(d, depth = 0) {
@@ -51,9 +51,10 @@ module.exports = function host(ctx) {
   async function slow() {
     if (slowBusy) return; slowBusy = true;
     try {
-      const home = process.platform === 'win32' ? path.resolve(DATA).slice(0, 2).toUpperCase() : '/';
-      const names = process.platform === 'win32' ? [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => c + ':') : ['/'];
-      disks = (await Promise.all(names.map(async (n) => { const s = await within(fs.promises.statfs(n === '/' ? n : n + '\\').catch(() => null), 3000); const size = s ? s.blocks * s.bsize : 0; return size ? { name: n, size, free: s.bavail * s.bsize, home: n === home } : null; }))).filter(Boolean);
+      const win = process.platform === 'win32', dev = (f) => { try { return fs.statSync(f).dev; } catch { return 0; } }, apart = !win && dev('/') !== dev(DATA);
+      const home = win ? path.resolve(DATA).slice(0, 2).toUpperCase() : apart ? '資料' : '/';
+      const names = win ? [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => c + ':') : run === 'docker' && apart ? ['資料'] : apart ? ['/', '資料'] : ['/'];
+      disks = (await Promise.all(names.map(async (n) => { const s = await within(fs.promises.statfs(win ? n + '\\' : n === '/' ? n : DATA).catch(() => null), 3000); const size = s ? s.blocks * s.bsize : 0; return size ? { name: n, size, free: s.bavail * s.bsize, home: n === home } : null; }))).filter(Boolean);
       const parts = [['packages', '派送的安裝檔'], ['class', '教室傳的檔案'], ['backup', '自動備份'], ['backup-prev', '上一版程式'], ['vnc', '遠端控制安裝檔']], out = [];
       for (const [d, n] of parts) out.push({ name: n, size: await dirSize(path.join(DATA, d)) });
       const all = await dirSize(DATA); out.push({ name: '電腦資料與紀錄', size: Math.max(0, all - out.reduce((a, x) => a + x.size, 0)) });
@@ -66,14 +67,16 @@ module.exports = function host(ctx) {
     const c = [], add = (st, name, text) => c.push({ st, name, text }), win = process.platform === 'win32', t = (x) => new Date(x).toLocaleString('sv').slice(0, 16);
     const last = hist.slice(-3), hot = last.length === 3 && last.every((x) => x[1] >= 90), mem = memPct();
     add(hot ? 'warn' : 'ok', '處理器', hot ? '已經連續 15 分鐘超過 90%' : `目前 ${Math.round(cpu)}%`);
-    add(mem >= 92 ? 'warn' : 'ok', '記憶體', mem >= 92 ? `用了 ${Math.round(mem)}%，快滿了` : `用了 ${Math.round(mem)}%`);
+    if (process.platform === 'darwin') add('ok', '記憶體', 'macOS 平常就會把記憶體用滿，不列警示');
+    else add(mem >= 92 ? 'warn' : 'ok', '記憶體', mem >= 92 ? `用了 ${Math.round(mem)}%，快滿了` : `用了 ${Math.round(mem)}%`);
     const h = disks.find((d) => d.home);
     if (h) { const g = h.free / GB, bad = g < 5, w = bad || h.free / h.size < 0.1; add(bad ? 'bad' : w ? 'warn' : 'ok', `硬碟 ${h.name}`, `剩 ${g.toFixed(g < 10 ? 1 : 0)} GB${bad ? '，快滿了，資料可能存不進去' : w ? '，建議清一下' : ''}`); }
     add(lag > 300 ? 'warn' : 'ok', '看板反應', lag > 300 ? `程式有點忙，延遲 ${Math.round(lag)} 毫秒` : '順暢');
     const ba = backupLast(), ok = ba.ok && Date.now() - ba.ok < 3 * 86400000;
     add(ba.err ? 'bad' : ok ? 'ok' : 'warn', '自動備份', ba.err ? '上次失敗：' + ba.err : ba.ok ? `上次成功 ${t(ba.ok)}` : '還沒有備份過');
     if (ba.mailErr) add('warn', '備份寄信', '上次寄送失敗：' + ba.mailErr);
-    if (win) { const a = age('watch.json'); add(a < 300000 || process.uptime() < 180 ? 'ok' : 'warn', '自動重啟保護', a < 300000 ? '運作中，卡住會自己重啟' : process.uptime() < 180 ? '剛啟動，準備中' : '沒有在運作，卡住時不會自己重啟'); }
+    if (win || run === 'service' || run === 'docker') { const a = age('watch.json'); add(a < 300000 || process.uptime() < 180 ? 'ok' : 'warn', '自動重啟保護', a < 300000 ? '運作中，卡住會自己重啟' : process.uptime() < 180 ? '剛啟動，準備中' : '沒有在運作，卡住時不會自己重啟'); }
+    if (!win && new Date().getTimezoneOffset() === 0) add('warn', '時區', '伺服器用的是 UTC 時間，排程會差 8 小時。請把時區改成台北');
     add(https ? 'ok' : 'warn', '連線加密', https ? '已使用 https' : '沒有加密（http），不要開放校外連線');
     return c;
   }
@@ -89,6 +92,9 @@ module.exports = function host(ctx) {
       autoUpdate: config.autoUpdate === true,
     });
   }
-  function osName() { try { const v = os.version(); if (process.platform === 'win32') return `${v}（${os.release()}）`; } catch {} return `${os.type()} ${os.release()}`; }
+  function osName() { try { const v = os.version(); if (process.platform === 'win32') return `${v}（${os.release()}）`; } catch {} 
+    if (process.platform === 'darwin') return `macOS（Darwin ${os.release()}）`;
+    let n = ''; try { n = (/^PRETTY_NAME="?([^"\n]+)/m.exec(fs.readFileSync('/etc/os-release', 'utf8')) || [])[1] || ''; } catch {}
+    return run === 'docker' ? `Docker 容器（主機核心 ${os.release()}）` : n || `${os.type()} ${os.release()}`; }
   return { attach, api, onSync: () => { syncs++; }, sample, roll, _hist: () => hist };
 };

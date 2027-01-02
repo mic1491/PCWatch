@@ -2708,8 +2708,12 @@ async function loadSetup() {
         <div id="updProgMsg" class="muted" style="margin-top:4px"></div>
       </div>
       <div id="updBackup" class="muted" style="margin-top:6px"></div>
+      <div id="updDocker" hidden><p>Docker 版要在主機上更新。到放 <code>compose.yaml</code> 的資料夾執行：</p>
+        <div class="dbgcmd"><code>docker compose build --pull &amp;&amp; docker compose up -d</code></div>
+        <p class="muted">資料在容器外面的 <code>data</code> 資料夾，更新不會動到。要退回舊版，把 <code>compose.yaml</code> 裡的 <code>#main</code> 改成舊版的 commit 編號，再執行一次。</p></div>
+      <p id="updUnix" class="muted" hidden>看板打不開時，可以在伺服器的終端機執行 <code>sudo pcwatch-server update</code> 更新，或 <code>sudo pcwatch-server rollback</code> 還原上一版。</p>
     </div>
-    <p class="muted">免裝 Git，更新時會自動保留 <code>data\\</code> 內的密碼、紀錄與設定檔。看板按鈕沒反應時，可以 <a href="/api/setup/updater" download>下載手動更新檔（.bat）</a>，在<b>裝伺服器的那台電腦</b>上雙擊就會更新，放在哪個資料夾都可以。發新版時只需更新 <code>version.txt</code> 第一行版號並推送至 GitHub。</p>
+    <p class="muted" id="updWin" hidden>免裝 Git，更新時會自動保留 <code>data\\</code> 內的密碼、紀錄與設定檔。看板按鈕沒反應時，可以 <a href="/api/setup/updater" download>下載手動更新檔（.bat）</a>，在<b>裝伺服器的那台電腦</b>上雙擊就會更新，放在哪個資料夾都可以。發新版時只需更新 <code>version.txt</code> 第一行版號並推送至 GitHub。</p>
   </div>
   <div class="panel" id="roPanel"><h3>學生端更新</h3>
     <p class="muted">新版先給試用電腦，確認沒問題再放給全部。Windows 電腦更新後連不上看板，會自己換回舊版。</p>
@@ -2739,7 +2743,8 @@ async function loadSetup() {
   </div>
   <div class="panel"><h3>連線加密（HTTPS）</h3>
     <p>目前：${s.scheme === 'https' ? '<span class="tag ok">已啟用 HTTPS</span>' : '<span class="tag warn">HTTP（未加密）</span>'}</p>
-    <p class="muted">校內網路用 HTTP 通常可接受。要加密的話，在伺服器用系統管理員身分執行 <code>setup-server.ps1</code> 時加上 <code>-Https</code>，它會自動產生自簽憑證並改走 HTTPS。詳見 README。</p>
+    <p class="muted" id="hsUnix" hidden>Linux、macOS、Docker 版目前只有 HTTP，只適合校內網路，不要開放到校外。加密會在之後的版本加入。</p>
+    <p class="muted" id="hsWin" hidden>校內網路用 HTTP 通常可接受。要加密的話，在伺服器用系統管理員身分執行 <code>setup-server.ps1</code> 時加上 <code>-Https</code>，它會自動產生自簽憑證並改走 HTTPS。詳見 README。</p>
   </div>
   <div class="panel"><h3>關於</h3>
     <dl>
@@ -2754,6 +2759,8 @@ async function loadSetup() {
     const el = $('#updStatus');
     if (!el) return;
     $('#updAuto').checked = !!u.autoUpdate;
+    $('#updApply').hidden = !!u.cant; $('#updAuto').parentNode.hidden = !!u.cant; $('#updBackup').hidden = u.mode === 'docker'; $('#updDocker').hidden = u.mode !== 'docker'; $('#updUnix').hidden = u.mode !== 'service'; $('#updWin').hidden = u.mode !== 'win'; $('#hsWin').hidden = u.mode !== 'win'; $('#hsUnix').hidden = u.mode === 'win';
+    if (u.cant && u.mode !== 'docker') $('#updMsg').textContent = u.cant;
     if (u.updating) {
       el.innerHTML = '<span class="tag warn">伺服器正在更新並重啟中…</span>';
     } else if (u.hasUpdate) {
