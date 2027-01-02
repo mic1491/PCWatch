@@ -322,8 +322,9 @@ test('學生端回報的內容：識別碼不對就拒收，數字和文字都�
   const d = await S.api('/api/machine?id=f1'), inv = d.inv || d.machine.inv; assert.equal(inv.cores, null); assert.equal(inv.ramGB, 16); assert.equal(inv.os, ''); assert.deepEqual(inv.disks, [{ id: 'C:', size: null, free: 3 }]); assert.equal(inv.nics[0].prefix, null); assert.equal(inv.sec.av[0].enabled, true);
   for (const u of ['/', '/remote.html']) { const r = await S.raw(u); if (r.status !== 200) continue; const c = r.headers.get('content-security-policy'), h = await r.text(); assert.match(c, /object-src 'none'/); assert.doesNotMatch(c, /script-src[^;]*unsafe/); const js = [...h.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].filter((x) => x[1].trim()); assert.ok(js.length); for (const x of js) assert.ok(c.includes(createHash('sha256').update(x[1]).digest('base64')), u); assert.doesNotMatch(h.replace(/<script[\s\S]*?<\/script>/g, ''), /<[^>]+\son\w+=/); }
   await S.stop();
-  const f = path.join(S.dir, 'data/state.json'), st = JSON.parse(fs.readFileSync(f, 'utf8')); st.machines['bad"id'] = { id: 'bad"id', name: 'X' }; st.machines.f1.inv.cores = T; fs.writeFileSync(f, JSON.stringify(st));
-  const N = await startServer({ dir: S.dir, port: S.port }), l = (await N.api('/api/state')).machines; assert.deepEqual(l.map((x) => x.id), ['f1']); await N.stop();
+  // 升級前就存著的壞資料（直接寫檔，因為 Windows 結束程式時不會先存檔）
+  const state = { machines: { 'bad"id': { id: 'bad"id', name: 'X' }, f1: { id: 'f1', name: 'F1', inv: { cores: T, ramGB: 8 } } } };
+  const N = await startServer({ dir: S.dir, port: S.port, state }), l = (await N.api('/api/state')).machines; assert.deepEqual(l.map((x) => x.id), ['f1']); const o = await N.api('/api/machine?id=f1'), oi = o.inv || o.machine.inv; assert.equal(oi.cores, null); assert.equal(oi.ramGB, 8); await N.stop();
 });
 
 test('上傳時寫不進硬碟：只有這一筆失敗，伺服器照常運作', async () => {
