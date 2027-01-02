@@ -38,6 +38,7 @@ try {
   const a = pid(); process.kill(a, 'SIGKILL'); ok('程式當掉會自己重開', await until(40, async () => pid() !== a && (await ver())), await logs());
   const rp = (await sh("ps -axo pid=,command= | awk '/pcwatch-server\\/server\\/run.js/&&!/awk/{print $1}'")).o.trim().split('\n')[0]; process.kill(+rp, 'SIGKILL'); await sleep(1500); ok('外層程式被關掉，系統也會再開', await until(40, async () => { const n = (await sh("ps -axo pid=,command= | awk '/pcwatch-server\\/server\\/run.js/&&!/awk/{print $1}'")).o.trim(); return n && n !== rp && (await ver()); }), await logs());
 
+  await sync('pc1');   // 上面強制結束過，還沒存檔的會不見，重新回報一次
   // 更新
   await api('/api/login', { user: 'admin', password: pw }); use('good'); await api('/api/update/apply', {}); ok('在看板按更新會成功', (await waitUpd(/9\.1\.0/)) && (await is('9.1.0')), await logs());
   await api('/api/login', { user: 'admin', password: pw }); ok('更新後資料還在', (await api('/api/state')).machines.some((m) => m.id === 'pc1'));

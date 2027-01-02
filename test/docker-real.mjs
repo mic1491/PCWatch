@@ -22,6 +22,7 @@ try {
   const u = await api('/api/update'); ok('看板說明要在主機更新', u.mode === 'docker' && (await api('/api/update/apply', {})).st === 400);
   ok('健康檢查正常', await until(100, () => sh("docker inspect -f '{{.State.Health.Status}}' pcwatch").o.trim() === 'healthy'), logs());
   sh("docker exec pcwatch sh -c 'kill -9 $(pidof node | tr \" \" \"\\n\" | grep -v ^1$ | head -n 1)'"); await sleep(1000); ok('伺服器當掉會自己重開', await up(), logs());
+  await fetch(B + '/api/agent/sync', { method: 'POST', headers: { 'X-Agent-Key': key }, body: JSON.stringify({ id: 'pc1', name: 'PC1', av: '0.0.1' }) });   // 上面強制結束過，重新回報一次
   fs.writeFileSync(path.join(src, 'server/agent-dist/version.txt'), '9.1.0\n2026-01-01\n'); await sleep(2000); r = sh('docker compose build --pull && docker compose up -d'); ok('更新指令有用', r.code === 0 && (await up('9.1.0')), r.o + logs());
   ck = ''; await api('/api/login', { user: 'admin', password: pw }); ok('更新後帳號和電腦都在', (await api('/api/state')).machines.some((m) => m.id === 'pc1'));
   const t = Date.now(); r = sh('docker compose down'); ok('正常關閉，不用等強制結束', r.code === 0 && Date.now() - t < 9000, `${Date.now() - t} 毫秒`); ok('關掉後資料留在主機', /config\.json/.test(sh('sudo ls data').o));
